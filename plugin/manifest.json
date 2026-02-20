@@ -1,0 +1,39 @@
+{
+  "manifest_version": 3,
+  "name": "CLEAR",
+  "version": "2.2",
+  "description": "Context-aware privacy risk warnings for LLM interactions.",
+  "permissions": [
+    "activeTab",
+    "storage"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:11434/*",
+    "http://localhost:11434/*",
+    "https://identitytoolkit.googleapis.com/*",
+    "https://securetoken.googleapis.com/*",
+    "https://firestore.googleapis.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "options_page": "options.html",
+  "content_scripts": [
+    {
+      "matches": [
+        "*://chatgpt.com/*"
+      ],
+      "js": [
+        "content_gpt.js"
+      ]
+    },
+    {
+      "matches": [
+        "*://mail.google.com/*"
+      ],
+      "js": [
+        "content_gemini.js"
+      ]
+    }
+  ]
+}

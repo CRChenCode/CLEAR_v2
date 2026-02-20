@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CLEAR Settings</title>
+    <style>
+      :root {
+        --bg: #f5f7fb;
+        --card: #ffffff;
+        --text: #13223a;
+        --muted: #5d6c85;
+        --border: #d8e0ee;
+        --accent: #0a66ff;
+      }
+
+      body {
+        margin: 0;
+        font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background: radial-gradient(circle at top right, #e8f0ff, var(--bg));
+        color: var(--text);
+      }
+
+      main {
+        max-width: 760px;
+        margin: 32px auto;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 24px;
+      }
+
+      h1 {
+        margin-top: 0;
+        margin-bottom: 8px;
+      }
+
+      p {
+        color: var(--muted);
+      }
+
+      .section {
+        margin-top: 16px;
+        padding-top: 8px;
+        border-top: 1px dashed var(--border);
+      }
+
+      .field {
+        margin: 14px 0;
+      }
+
+      label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 6px;
+      }
+
+      input[type="text"],
+      input[type="password"] {
+        width: 100%;
+        box-sizing: border-box;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 10px 12px;
+        font-size: 14px;
+      }
+
+      .check {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        color: var(--text);
+      }
+
+      .actions {
+        display: flex;
+        gap: 10px;
+        margin-top: 18px;
+      }
+
+      button {
+        border: none;
+        border-radius: 10px;
+        padding: 10px 14px;
+        background: var(--accent);
+        color: #fff;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      button.secondary {
+        background: #7f8da7;
+      }
+
+      #status {
+        margin-top: 12px;
+        color: var(--muted);
+      }
+
+      code {
+        background: #eef3fb;
+        padding: 2px 6px;
+        border-radius: 6px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>CLEAR Local Mode Settings</h1>
+      <p>
+        CLEAR now runs LLM analysis locally via Ollama. Make sure Ollama is running and the selected model is already pulled.
+      </p>
+
+      <div class="section">
+        <div class="field">
+          <label for="ollamaBaseUrl">Ollama Base URL</label>
+          <input id="ollamaBaseUrl" type="text" placeholder="http://127.0.0.1:11434" />
+        </div>
+
+        <div class="field">
+          <label for="ollamaModel">Ollama Model Name</label>
+          <input id="ollamaModel" type="text" placeholder="qwen2.5:3b-instruct / gemma3:4b / llama3.2:3b" />
+        </div>
+      </div>
+
+      <div class="section">
+        <p>Optional: store usage metadata in Firebase Firestore per-user path.</p>
+
+        <div class="field check">
+          <input id="enableFirebaseLogging" type="checkbox" />
+          <label for="enableFirebaseLogging" style="margin: 0; font-weight: 500">Enable Firebase logging</label>
+        </div>
+
+        <div class="field">
+          <label for="firebaseWebApiKey">Firebase Web API Key</label>
+          <input id="firebaseWebApiKey" type="password" placeholder="AIza..." />
+        </div>
+
+        <div class="field">
+          <label for="firebaseProjectId">Firebase Project ID</label>
+          <input id="firebaseProjectId" type="text" placeholder="your-project-id" />
+        </div>
+      </div>
+
+      <div class="actions">
+        <button id="saveBtn">Save</button>
+        <button id="resetAuthBtn" class="secondary">Reset Firebase Session</button>
+      </div>
+
+      <div id="status"></div>
+      <p>
+        Tip: test local model with <code>ollama run your-model-name</code> before using it in the extension.
+      </p>
+    </main>
+
+    <script src="options.js"></script>
+  </body>
+</html>
