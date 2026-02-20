@@ -108,21 +108,8 @@
     <main>
       <h1>CLEAR Settings</h1>
       <p>
-        Detection runs on local Ollama. Privacy policy analysis for "Know more" runs on OpenRouter using only PII labels.
+        PII detection uses a fast local rule-based detector. Privacy policy analysis for "Know more" runs on OpenRouter using only PII labels.
       </p>
-
-      <div class="section">
-        <h3>Local Detection (Ollama)</h3>
-        <div class="field">
-          <label for="ollamaBaseUrl">Ollama Base URL</label>
-          <input id="ollamaBaseUrl" type="text" placeholder="http://127.0.0.1:11434" />
-        </div>
-
-        <div class="field">
-          <label for="ollamaModel">Ollama Model Name</label>
-          <input id="ollamaModel" type="text" placeholder="qwen2.5:1.5b-instruct" />
-        </div>
-      </div>
 
       <div class="section">
         <h3>Cloud Analysis (OpenRouter)</h3>
@@ -161,9 +148,7 @@
       </div>
 
       <div id="status"></div>
-      <p>
-        Tip: test local model with <code>ollama run qwen2.5:1.5b-instruct</code>.
-      </p>
+      <p>Tip: only OpenRouter settings are required for Know more analysis.</p>
     </main>
 
     <script src="options.js"></script>

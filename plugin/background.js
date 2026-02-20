@@ -8,7 +8,6 @@ const DEFAULT_OPENROUTER_MODEL = "google/gemini-2.5-flash-lite";
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1/chat/completions";
 const detectionCache = new Map();
 const SUPPORTED_PII_TYPES = [
-  "NAME",
   "ADDRESS",
   "EMAIL",
   "PHONE_NUMBER",
@@ -23,6 +22,63 @@ const SUPPORTED_PII_TYPES = [
   "EDUCATIONAL_RECORD",
 ];
 
+// Derived from @cdssnc/sanitize-pii default patterns (v2.1.1).
+const SANITIZE_PII_DEFAULT_PATTERNS = [
+  { name: "address_en", regex: /\b[\d-]+[\s-]+[A-Z-]+[\s-]+(?:street|st|avenue|ave|road|rd|boulevard|blvd|drive|dr|lane|ln|court|ct|place|pl|way|crescent|cres|circle|cir|parkway|pkwy|terrace|ter|square|sq|trail|trl|close|cl|grove|grv|heights|hts|hill|park|gardens|gdns|manor|mnr|estates|est|valley|vly|view|vw|point|pt|ridge|rdg|bay|cove|cv|mews|row|common|green|grn|landing|lndg|crossing|xing|glen|gln|meadow|mdw|pass|run|bend|curve|curv|fork|frk|gap|hollow|holw|knoll|knl|lock|lck|mill|ml|orchard|orch|path|pth|pine|pne|pond|shoal|shl|shore|shr|spring|spg|summit|smt|trace|trce|track|trak|turnpike|tpke|walk|wlk|woods|wds|private|prv)\b/gi },
+  { name: "address_fr", regex: /\b[\d-]+[\s-]+(?:rue|rte|avenue|av|boulevard|bd|chemin|ch|route|allée|all|place|pl|voie|v|carré|carre|impasse|imp|quai|qai|passage|pass)\.?[\s-]+(?:des|de\sla|du|d')?[\s-]?[A-ZÀÂÄÇÉÈÊËÎÏÔÖÙÛÜŸ-]+\b/gi },
+  { name: "api_key_gc_notify", regex: /\bgcntfy-[A-Z0-9-_]+-[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}\b/gi },
+  { name: "bank_account_canada", regex: /\b\d{5}[-_.\s]{1}\d{3}[-_.\s]{1}\d{7,12}\b/g },
+  { name: "credit_card", regex: /\b(?:\d{4}[-_.\s]?){3}\d{3,4}\b/g },
+  { name: "drivers_license_alberta", regex: /\b\d{6}[-_.\s]{1}\d{3}\b/gi },
+  { name: "drivers_license_manitoba", regex: /\b(?:[A-Z]{2}[-_.\s]{1}){3}[A-Z]{1}\d{3}[A-Z]{2}\b/gi },
+  { name: "drivers_license_newfoundland", regex: /\b[A-Z]{1}\d{9}\b/gi },
+  { name: "drivers_license_nova_scotia", regex: /\b[A-Z\s]{1,5}[-_.]?\d{9}\b/gi },
+  { name: "drivers_license_ontario", regex: /\b[A-Z]\d{4}[-_.\s]?\d{5}[-_.\s]?\d{5}\b/gi },
+  { name: "drivers_license_quebec", regex: /\b[A-Z]\d{4}[-_.\s]?\d{6}[-_.\s]?\d{2}\b/gi },
+  { name: "health_card_alberta", regex: /\b\d{5}[-_.\s]{1}\d{4}\b/gi },
+  { name: "health_card_newfoundland", regex: /\b(?:\d{3}[-_.\s]{1}){3}\d{3}\b/gi },
+  { name: "health_card_nova_scotia", regex: /\b\d{4}[-_.\s]{1}\d{3}[-_.\s]{1}\d{3}\b/gi },
+  { name: "health_card_nwt", regex: /\b[A-Z]\d{7}\b/gi },
+  { name: "health_card_ontario", regex: /\b\d{4}[-_.\s]?\d{3}[-_.\s]?\d{3}[-_.\s]?[A-Z]{1,2}\b/g },
+  { name: "health_card_quebec", regex: /\b[A-Z]{4}[-_.\s]?\d{4}[-_.\s]?\d{4}\b/g },
+  { name: "ip_address", regex: /\b(?:\d{1,3}\.){3}\d{1,3}\b/g },
+  { name: "passport_canada", regex: /\b([A-Z]{2}[-_.\s]?\d{6})\b/g },
+  { name: "phone_number", regex: /(?<![\w-])(?:\+?1[-_.\s]?)?\(?([0-9]{3})\)?[-_.\s]?([0-9]{3})[-_.\s]?([0-9]{4})\b/g },
+  { name: "phone_number_international", regex: /(?<![\w-])\+\d[\d ]{9,13}\d\b/g },
+  { name: "po_box", regex: /\bP[-_.\s]*O[-_.\s]*BOX[-_.\s]*\d+\b/gi },
+  { name: "postal_code", regex: /\b[A-Z]\d[A-Z][-_.\s]?\d[A-Z]\d\b/gi },
+  { name: "sin", regex: /\b(:?\d{3}[-_.\s]?){3}\b/g },
+  { name: "pri", regex: /\b\d{2,3}[-_.\s]?\d{3}[-_.\s]?\d{3}\b/g },
+];
+
+const SANITIZE_PATTERN_TYPE_MAP = {
+  address_en: "ADDRESS",
+  address_fr: "ADDRESS",
+  po_box: "ADDRESS",
+  postal_code: "ADDRESS",
+  phone_number: "PHONE_NUMBER",
+  phone_number_international: "PHONE_NUMBER",
+  ip_address: "ONLINE_IDENTITY",
+  api_key_gc_notify: "ONLINE_IDENTITY",
+  credit_card: "FINANCIAL_INFORMATION",
+  bank_account_canada: "FINANCIAL_INFORMATION",
+  sin: "ID",
+  pri: "ID",
+  passport_canada: "ID",
+  drivers_license_alberta: "ID",
+  drivers_license_manitoba: "ID",
+  drivers_license_newfoundland: "ID",
+  drivers_license_nova_scotia: "ID",
+  drivers_license_ontario: "ID",
+  drivers_license_quebec: "ID",
+  health_card_alberta: "HEALTH_INFORMATION",
+  health_card_newfoundland: "HEALTH_INFORMATION",
+  health_card_nova_scotia: "HEALTH_INFORMATION",
+  health_card_nwt: "HEALTH_INFORMATION",
+  health_card_ontario: "HEALTH_INFORMATION",
+  health_card_quebec: "HEALTH_INFORMATION",
+};
+
 const POLICY_TEXTS = {
   gpt: `OpenAI collects account information, user content, communication data, social information, and technical data (log data, usage data, device data, cookies, analytics) when users use ChatGPT services.
 OpenAI states personal information may be used to provide, administer, maintain, analyze, improve, and develop services, prevent fraud and misuse, and comply with legal obligations.
@@ -32,6 +88,10 @@ OpenAI states personal information may be disclosed to vendors and service provi
 Google states some Gemini conversations may be reviewed by human reviewers to improve quality and model behavior, and reviewed data may be retained separately for a period of time.
 Google states data can be used to improve Google products and machine-learning systems, and relevant data may be shared with service providers or law enforcement when required.
 Google states account settings can affect retention windows and data controls, while some operational retention may still occur for service and security purposes.`,
+  amazon: `Amazon states it collects customer-provided information (account/profile details, contact data, addresses, payment information, identity documents, age, communications, uploaded content, and voice/images/videos), automatic usage/device/browser data, and data from other sources.
+Amazon states it uses personal information to operate and improve services, fulfill orders and payments, provide support, personalize recommendations, communicate via phone/email/chat, prevent fraud, assess credit risks, comply with legal obligations, and deliver advertising.
+Amazon states it may share personal information with affiliates, third-party transaction partners, service providers, business transfer counterparties, and authorities when required to comply with law or protect rights and safety.
+Amazon states ads systems may use identifiers (cookies/device identifiers/derived codes), and users can adjust advertising and privacy choices through account settings and notices.`,
 };
 
 const POLICY_ACTORS = {
@@ -52,6 +112,16 @@ const POLICY_ACTORS = {
     "Other Google services (for integrated features)",
     "Government authorities / law enforcement",
     "Workspace organization administrators",
+  ],
+  amazon: [
+    "Amazon",
+    "Amazon affiliates",
+    "Third-party sellers / transaction partners",
+    "Third-party service providers",
+    "Advertising partners / ad companies",
+    "Business transfer counterparties",
+    "Government authorities / law enforcement",
+    "Credit bureaus and fraud-prevention organizations",
   ],
 };
 
@@ -98,9 +168,6 @@ function normalizeEntityType(value) {
     .replace(/-/g, "_")
     .replace(/\s+/g, "_");
   const aliases = {
-    PERSON: "NAME",
-    FULL_NAME: "NAME",
-    NAME: "NAME",
     ADDRESS: "ADDRESS",
     PHYSICAL_ADDRESS: "ADDRESS",
     EMAIL: "EMAIL",
@@ -348,7 +415,6 @@ function isGenericLabelOnly(entityType, text) {
   }
 
   const genericByType = {
-    NAME: new Set(["name", "full name", "first name", "last name"]),
     ADDRESS: new Set(["address", "physical address", "home address", "mailing address"]),
     EMAIL: new Set(["email", "email address", "mail"]),
     PHONE_NUMBER: new Set(["phone", "phone number", "contact", "contact number", "telephone", "mobile number"]),
@@ -478,6 +544,10 @@ function assertStrictDetectionShape(parsed) {
   }
 }
 
+function hasStrictDetectionShape(parsed) {
+  return Boolean(parsed && typeof parsed === "object" && Array.isArray(parsed.sensitive_info));
+}
+
 function parseJsonObject(text) {
   const raw = String(text || "").trim();
   if (!raw) {
@@ -522,6 +592,11 @@ function normalizeOpenRouterModel(value) {
   return model || DEFAULT_OPENROUTER_MODEL;
 }
 
+function normalizeOllamaModel(value) {
+  const model = String(value || "").trim();
+  return model || DEFAULT_OLLAMA_MODEL;
+}
+
 function semanticMatchFallback(fact, sensitive) {
   const sentence = String(fact || "");
   const target = String(sensitive || "");
@@ -549,8 +624,8 @@ function semanticMatchFallback(fact, sensitive) {
 
 async function callOllamaJson(config, prompt, temperature = 0.4, extraOptions = {}) {
   const ollamaBaseUrl = normalizeBaseUrl(config?.ollamaBaseUrl, DEFAULT_OLLAMA_BASE_URL);
-  const ollamaModel = String(config?.ollamaModel || "").trim() || DEFAULT_OLLAMA_MODEL;
-  const { format, ...restOptions } = extraOptions;
+  const { format, model, ...restOptions } = extraOptions;
+  const ollamaModel = normalizeOllamaModel(model || config?.ollamaModel);
 
   const response = await fetch(`${ollamaBaseUrl}/api/chat`, {
     method: "POST",
@@ -608,7 +683,6 @@ function countPolicyMatchesByType(policyText, sensitiveType) {
   }
 
   const patternsByType = {
-    NAME: [/\bname(s)?\b/gi, /\bfull name\b/gi],
     ADDRESS: [/\baddress(es)?\b/gi, /\blocation\b/gi, /\bhome address\b/gi],
     EMAIL: [/\bemail(s)?\b/gi, /\bemail address(es)?\b/gi],
     PHONE_NUMBER: [/\bphone\b/gi, /\bphone number(s)?\b/gi, /\bcontact number(s)?\b/gi],
@@ -782,68 +856,68 @@ async function runLocalSensitiveDetection(config, context) {
     return detectionCache.get(text);
   }
 
-  const prompt = [
-    "Extract ALL sensitive spans from input text.",
-    "Output JSON only with exact shape:",
-    '{"sensitive_info":[{"text":"...","entity_type":"...","score":0.0,"start":0,"end":0}]}',
-    `entity_type in: ${SUPPORTED_PII_TYPES.join(", ")}.`,
-    "Rules: verbatim spans only; include all matches; score in [0,1]; no prose.",
-    "Input text:",
-    text,
-  ].join("\n");
+  const patterns = SANITIZE_PII_DEFAULT_PATTERNS.map((pattern) => ({
+    entity_type: SANITIZE_PATTERN_TYPE_MAP[pattern.name] || "ID",
+    score: 0.9,
+    regex: pattern.regex,
+  }));
 
-  const detectionSchema = {
-    type: "object",
-    additionalProperties: false,
-    required: ["sensitive_info"],
-    properties: {
-      sensitive_info: {
-        type: "array",
-        items: {
-          type: "object",
-          additionalProperties: false,
-          required: ["text", "entity_type", "score"],
-          properties: {
-            text: { type: "string" },
-            entity_type: { type: "string" },
-            score: { type: "number" },
-            start: { type: "integer" },
-            end: { type: "integer" },
-          },
-        },
-      },
-    },
-  };
+  // Supplemental patterns keep compatibility for categories not covered by sanitize-pii defaults.
+  patterns.push(
+    { entity_type: "EMAIL", score: 0.98, regex: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g },
+    { entity_type: "ID", score: 0.96, regex: /\b\d{3}-\d{2}-\d{4}\b/g }, // US SSN
+    { entity_type: "ONLINE_IDENTITY", score: 0.9, regex: /\bhttps?:\/\/[^\s/$.?#].[^\s]*\b/g }, // URL
+    { entity_type: "TIME", score: 0.86, regex: /\b(?:\d{1,2}[:/.-]\d{1,2}(?:[:/.-]\d{2,4})?|\d{4}-\d{2}-\d{2})\b/g },
+    { entity_type: "HEALTH_INFORMATION", score: 0.75, regex: /\b(diabetes|hypertension|asthma|cancer|allergy|medical record|insurance)\b/gi },
+    { entity_type: "EDUCATIONAL_RECORD", score: 0.75, regex: /\b(transcript|gpa|degree|diploma|certification|academic record)\b/gi },
+    { entity_type: "AFFILIATION", score: 0.72, regex: /\b(university|college|company|inc\.?|llc|hospital|school|organization)\b/gi },
+    { entity_type: "DEMOGRAPHIC_ATTRIBUTE", score: 0.72, regex: /\b(nationality|ethnicity|religion|gender|male|female|age\s*\d{1,3})\b/gi },
+    { entity_type: "GEO_LOCATION", score: 0.72, regex: /\b(in|from|at)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2})\b/g },
+  );
 
-  const parsed = await callOllamaJson(config, prompt, 0.0, {
-    num_predict: 160,
-    num_ctx: 640,
-    format: detectionSchema,
-  });
-
-  assertStrictDetectionShape(parsed);
-  const sensitiveInfoArray = extractSensitiveInfoArray(parsed);
-  if (!Array.isArray(sensitiveInfoArray)) {
-    const keys =
-      parsed && typeof parsed === "object" ? Object.keys(parsed).slice(0, 8).join(", ") : typeof parsed;
-    throw new Error(`Local LLM detection returned unsupported JSON shape (keys: ${keys || "none"})`);
+  const hits = [];
+  for (const pattern of patterns) {
+    const flags = pattern.regex.flags.includes("g") ? pattern.regex.flags : `${pattern.regex.flags}g`;
+    const regex = new RegExp(pattern.regex.source, flags);
+    let match;
+    while ((match = regex.exec(text)) !== null) {
+      const matchedText =
+        pattern.entity_type === "GEO_LOCATION" && match[2] ? String(match[2]) : String(match[0]);
+      const startIndex = pattern.entity_type === "GEO_LOCATION" && match[2]
+        ? match.index + String(match[0]).indexOf(match[2])
+        : match.index;
+      const endIndex = startIndex + matchedText.length;
+      if (!matchedText.trim()) {
+        continue;
+      }
+      hits.push({
+        entity_type: pattern.entity_type,
+        start: startIndex,
+        end: endIndex,
+        score: pattern.score,
+        text: text.slice(startIndex, endIndex),
+      });
+    }
   }
 
-  if (sensitiveInfoArray.length === 0) {
-    return [];
+  const deduped = [];
+  const seen = new Set();
+  for (const hit of hits.sort((a, b) => a.start - b.start || b.end - a.end)) {
+    const key = `${hit.entity_type}:${hit.start}:${hit.end}`;
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    deduped.push(hit);
   }
 
-  const llmMapped = mapLlmEntitiesToSpans(text, sensitiveInfoArray);
-  const filteredMapped = filterOutGenericLabelHits(llmMapped);
-  if (filteredMapped.length === 0) {
-    throw new Error("Local LLM detection returned spans that do not map to input text");
-  }
-  detectionCache.set(text, filteredMapped);
-  if (detectionCache.size > 50) {
+  const filtered = filterOutGenericLabelHits(deduped);
+  detectionCache.set(text, filtered);
+  if (detectionCache.size > 100) {
     const firstKey = detectionCache.keys().next().value;
     detectionCache.delete(firstKey);
   }
-  return filteredMapped;
+  return filtered;
 }
 
 function shouldEnableFirebaseLogging(config) {

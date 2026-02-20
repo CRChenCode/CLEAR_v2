@@ -1,28 +1,19 @@
-# CLEAR v2 (Local Ollama Mode)
+# CLEAR v2 (Fast Local Detection + Cloud Analysis)
 
 This version uses a hybrid setup:
-- Local Ollama for real-time PII detection while typing
+- Fast local `@cdssnc/sanitize-pii`-based detector for real-time PII detection while typing
 - OpenRouter cloud LLM for `Know more` privacy policy analysis (input is PII labels, not raw PII text)
 
 ## Quick Start
 
-1. Install and start Ollama.
-2. Pull a local model (example):
-
-```bash
-ollama pull qwen2.5:1.5b-instruct
-```
-
-3. Open Chrome and go to `chrome://extensions`.
-4. Turn on `Developer mode`.
-5. Click `Load unpacked` and select this repo's `plugin` folder.
-6. Click the CLEAR extension icon and set:
-   - `Ollama Base URL`: `http://127.0.0.1:11434`
-   - `Ollama Model Name`: `qwen2.5:1.5b-instruct` (or your local model)
+1. Open Chrome and go to `chrome://extensions`.
+2. Turn on `Developer mode`.
+3. Click `Load unpacked` and select this repo's `plugin` folder.
+4. Click the CLEAR extension icon and set:
    - `OpenRouter API Key`
    - `OpenRouter Model`: `google/gemini-2.5-flash-lite`
-7. Click `Save`.
-8. Open `https://chatgpt.com` or `https://mail.google.com`, refresh the page, and start using CLEAR.
+5. Click `Save`.
+6. Open `https://chatgpt.com` or `https://mail.google.com`, refresh the page, and start using CLEAR.
 
 If you want usage logs in Firebase, enable `Firebase logging` in popup (or options) and fill Firebase fields.
 
@@ -30,27 +21,15 @@ If you want usage logs in Firebase, enable `Firebase logging` in popup (or optio
 
 1. Content scripts send requests to `plugin/background.js`.
 2. `background.js` handles:
-   - local sensitive data detection (`getContext`) with Ollama
+   - local sensitive data detection (`getContext`) with sanitize-pii patterns + supplemental recognizers
    - cloud privacy/risk analysis (`checkSensitive`) with OpenRouter
 3. Optional: `background.js` writes usage metadata to Firestore under `users/{uid}/...` via Firebase anonymous auth.
 
 Cloud LLM inference is only used for `Know more` analysis and receives PII labels rather than raw sensitive text.
 
-## Required for Local LLM
-
-- Install Ollama on user machine.
-- Pull at least one model (example):
-
-```bash
-ollama pull qwen2.5:1.5b-instruct
-```
-
 ## Extension Settings
 
 Open extension options and set:
-
-- `Ollama Base URL` (default: `http://127.0.0.1:11434`)
-- `Ollama Model Name` (must already exist locally)
 
 OpenRouter analysis settings:
 
@@ -84,8 +63,8 @@ service cloud.firestore {
 
 ## Current Behavior
 
-- `getContext`: local LLM-only sensitive detection (errors if local LLM is unavailable or returns invalid output).
-  - Supported entity types: `NAME`, `ADDRESS`, `EMAIL`, `PHONE_NUMBER`, `ID`, `ONLINE_IDENTITY`, `GEO_LOCATION`, `AFFILIATION`, `DEMOGRAPHIC_ATTRIBUTE`, `TIME`, `HEALTH_INFORMATION`, `FINANCIAL_INFORMATION`, `EDUCATIONAL_RECORD`.
+- `getContext`: fast local sanitize-pii based sensitive detection (no local LLM dependency).
+  - Supported entity types: `ADDRESS`, `EMAIL`, `PHONE_NUMBER`, `ID`, `ONLINE_IDENTITY`, `GEO_LOCATION`, `AFFILIATION`, `DEMOGRAPHIC_ATTRIBUTE`, `TIME`, `HEALTH_INFORMATION`, `FINANCIAL_INFORMATION`, `EDUCATIONAL_RECORD`.
 - `checkSensitive`: OpenRouter cloud synthesis of policy facts/risks based on PII labels.
 - Records (when enabled) are stored under:
   - `users/{uid}/detections/{docId}`
@@ -93,4 +72,4 @@ service cloud.firestore {
 
 ## Note for Chrome Web Store
 
-Users must run Ollama locally and have the selected model available. If Ollama is not running, analysis calls will fail with a connection error.
+Users need a valid OpenRouter API key for `Know more` analysis.

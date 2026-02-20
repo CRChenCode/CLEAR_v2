@@ -8,8 +8,6 @@
     "storage"
   ],
   "host_permissions": [
-    "http://127.0.0.1:11434/*",
-    "http://localhost:11434/*",
     "https://openrouter.ai/*",
     "https://identitytoolkit.googleapis.com/*",
     "https://securetoken.googleapis.com/*",
@@ -38,6 +36,15 @@
       ],
       "js": [
         "content_gemini.js"
+      ]
+    },
+    {
+      "matches": [
+        "*://www.amazon.com/*",
+        "*://amazon.com/*"
+      ],
+      "js": [
+        "content_rufus.js"
       ]
     }
   ]
