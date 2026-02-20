@@ -24,10 +24,45 @@ const SUPPORTED_PII_TYPES = [
 ];
 
 const POLICY_TEXTS = {
-  gpt: "OpenAI may collect account details, user content, and technical usage data. Data can be used to operate services, improve models, prevent abuse, and comply with law. Data may be shared with vendors, affiliates, business partners during transfers, and legal authorities when required.",
-  gemini:
-    "Google Gmail/Gemini may process conversations, usage, location, and feedback data to provide and improve features. Some data may be reviewed by humans for quality and model improvement, shared with service providers or law enforcement when required, and retained according to account settings and applicable laws.",
+  gpt: `OpenAI collects account information, user content, communication data, social information, and technical data (log data, usage data, device data, cookies, analytics) when users use ChatGPT services.
+OpenAI states personal information may be used to provide, administer, maintain, analyze, improve, and develop services, prevent fraud and misuse, and comply with legal obligations.
+OpenAI states user content may be used to improve services, including model training unless users opt out.
+OpenAI states personal information may be disclosed to vendors and service providers (including hosting, cloud services, analytics, IT providers), affiliates, counterparties in business transfers, law enforcement and government authorities when legally required, and enterprise/business account administrators in organizational contexts.`,
+  gemini: `Google states Gmail/Gemini may process conversations, usage information, location data, and feedback to provide and improve features.
+Google states some Gemini conversations may be reviewed by human reviewers to improve quality and model behavior, and reviewed data may be retained separately for a period of time.
+Google states data can be used to improve Google products and machine-learning systems, and relevant data may be shared with service providers or law enforcement when required.
+Google states account settings can affect retention windows and data controls, while some operational retention may still occur for service and security purposes.`,
 };
+
+const POLICY_ACTORS = {
+  gpt: [
+    "OpenAI",
+    "OpenAI affiliates",
+    "Vendors and service providers",
+    "Cloud/hosting providers",
+    "Web analytics providers",
+    "Government authorities / law enforcement",
+    "Business transfer counterparties",
+    "Enterprise or business account administrators",
+  ],
+  gemini: [
+    "Google",
+    "Google human reviewers",
+    "Google service providers",
+    "Other Google services (for integrated features)",
+    "Government authorities / law enforcement",
+    "Workspace organization administrators",
+  ],
+};
+
+const KNOWLEDGE_CONTEXT = [
+  "Surveillance risk: service providers can observe behavior patterns and metadata to profile users.",
+  "Disclosure risk: model training or human review workflows can expose sensitive data to more parties.",
+  "Secondary use risk: data provided for one task can be reused for product improvement or model tuning.",
+  "Insecurity risk: centralized storage and transfers increase breach impact if controls fail.",
+  "Aggregation risk: combining multiple signals (content, usage, location) can reconstruct user identity and habits.",
+  "Exclusion risk: dark patterns or complex controls can reduce users' ability to exercise privacy choices.",
+];
 
 chrome.runtime.onInstalled.addListener(() => {
   console.log("CLEAR extension installed");
@@ -188,12 +223,77 @@ function normalizeCandidateText(value) {
     .replace(/\s+/g, " ");
 }
 
+function safeParseJson(value) {
+  const raw = String(value || "").trim();
+  if (!raw) {
+    return null;
+  }
+  try {
+    return JSON.parse(raw);
+  } catch (error) {
+    const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+    if (fenced && fenced[1]) {
+      try {
+        return JSON.parse(fenced[1]);
+      } catch (innerError) {
+        return null;
+      }
+    }
+    const objOrArray = raw.match(/(\{[\s\S]*\}|\[[\s\S]*\])/);
+    if (objOrArray && objOrArray[1]) {
+      try {
+        return JSON.parse(objOrArray[1]);
+      } catch (innerError) {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+
+function normalizeRawEntity(raw) {
+  if (!raw || typeof raw !== "object") {
+    return null;
+  }
+  const text =
+    raw.text ??
+    raw.value ??
+    raw.span ??
+    raw.content ??
+    raw.match ??
+    raw.entity_text ??
+    raw.entityValue ??
+    "";
+  const entityType =
+    raw.entity_type ??
+    raw.type ??
+    raw.label ??
+    raw.category ??
+    raw.pii_type ??
+    raw.entity ??
+    raw.entityType ??
+    "";
+  const score = raw.score ?? raw.confidence ?? raw.probability ?? 0.78;
+  const start = raw.start ?? raw.begin ?? raw.offset_start ?? raw.start_index;
+  const end = raw.end ?? raw.stop ?? raw.offset_end ?? raw.end_index;
+
+  if (!String(text || "").trim()) {
+    return null;
+  }
+
+  return { text, entity_type: entityType, score, start, end };
+}
+
 function mapLlmEntitiesToSpans(text, entities) {
   const mapped = [];
   const source = String(text || "");
   const list = Array.isArray(entities) ? entities : [];
 
-  for (const entity of list) {
+  for (const rawEntity of list) {
+    const entity = normalizeRawEntity(rawEntity);
+    if (!entity) {
+      continue;
+    }
     const rawText = String(entity?.text || "").trim();
     const entityText = normalizeCandidateText(rawText);
     if (!entityText) {
@@ -239,6 +339,143 @@ function mapLlmEntitiesToSpans(text, entities) {
       return true;
     })
     .sort((a, b) => a.start - b.start);
+}
+
+function isGenericLabelOnly(entityType, text) {
+  const value = String(text || "").trim().toLowerCase();
+  if (!value) {
+    return true;
+  }
+
+  const genericByType = {
+    NAME: new Set(["name", "full name", "first name", "last name"]),
+    ADDRESS: new Set(["address", "physical address", "home address", "mailing address"]),
+    EMAIL: new Set(["email", "email address", "mail"]),
+    PHONE_NUMBER: new Set(["phone", "phone number", "contact", "contact number", "telephone", "mobile number"]),
+    ID: new Set(["id", "identifier", "id number", "passport number", "ssn", "driver license", "taxpayer identification number"]),
+    ONLINE_IDENTITY: new Set(["ip", "ip address", "username", "url", "password", "key", "online identity"]),
+    GEO_LOCATION: new Set(["location", "geo location", "city", "country", "region", "place"]),
+    AFFILIATION: new Set(["affiliation", "organization", "company", "school", "university", "institution"]),
+    DEMOGRAPHIC_ATTRIBUTE: new Set(["demographic", "demographic attribute", "nationality", "ethnicity", "gender", "age", "religion"]),
+    TIME: new Set(["time", "date", "duration"]),
+    HEALTH_INFORMATION: new Set(["health", "health information", "medical information", "medical record"]),
+    FINANCIAL_INFORMATION: new Set(["financial information", "financial", "bank account", "credit card", "salary"]),
+    EDUCATIONAL_RECORD: new Set(["educational record", "education", "academic record", "transcript", "degree", "certification"]),
+  };
+
+  const type = normalizeEntityType(entityType);
+  const generic = genericByType[type];
+  if (!generic) {
+    return false;
+  }
+  return generic.has(value);
+}
+
+function filterOutGenericLabelHits(mappedHits) {
+  const list = Array.isArray(mappedHits) ? mappedHits : [];
+  return list.filter((item) => !isGenericLabelOnly(item.entity_type, item.text));
+}
+
+function extractSensitiveInfoArray(parsed) {
+  if (!parsed) {
+    return null;
+  }
+
+  if (typeof parsed === "string") {
+    const parsedString = safeParseJson(parsed);
+    if (parsedString) {
+      return extractSensitiveInfoArray(parsedString);
+    }
+    return null;
+  }
+
+  if (Array.isArray(parsed)) {
+    return parsed.map(normalizeRawEntity).filter(Boolean);
+  }
+
+  if (Array.isArray(parsed.sensitive_info)) {
+    return parsed.sensitive_info.map(normalizeRawEntity).filter(Boolean);
+  }
+
+  const candidateKeys = [
+    "entities",
+    "pii",
+    "pii_items",
+    "results",
+    "items",
+    "spans",
+    "detections",
+  ];
+
+  for (const key of candidateKeys) {
+    if (Array.isArray(parsed[key])) {
+      return parsed[key].map(normalizeRawEntity).filter(Boolean);
+    }
+    if (typeof parsed[key] === "string") {
+      const parsedNested = safeParseJson(parsed[key]);
+      if (parsedNested) {
+        const nestedArray = extractSensitiveInfoArray(parsedNested);
+        if (nestedArray) {
+          return nestedArray;
+        }
+      }
+    }
+  }
+
+  if (parsed.data && typeof parsed.data === "object") {
+    const nested = extractSensitiveInfoArray(parsed.data);
+    if (nested) {
+      return nested;
+    }
+  }
+
+  if (parsed.output && typeof parsed.output === "object") {
+    const nested = extractSensitiveInfoArray(parsed.output);
+    if (nested) {
+      return nested;
+    }
+  }
+
+  // Handle map-like structures, e.g. { EMAIL: ["a@b.com"], PHONE_NUMBER: ["123"] }.
+  const mapLike = [];
+  for (const [key, value] of Object.entries(parsed)) {
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        if (typeof item === "string" && item.trim()) {
+          mapLike.push({ text: item, entity_type: key, score: 0.75 });
+        } else if (item && typeof item === "object") {
+          mapLike.push({ ...item, entity_type: item.entity_type || key });
+        }
+      }
+    } else if (typeof value === "string" && value.trim() && key !== "message") {
+      mapLike.push({ text: value, entity_type: key, score: 0.7 });
+    }
+  }
+  if (mapLike.length > 0) {
+    return mapLike.map(normalizeRawEntity).filter(Boolean);
+  }
+
+  return null;
+}
+
+function assertStrictDetectionShape(parsed) {
+  if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.sensitive_info)) {
+    throw new Error("Local LLM detection format error: expected { sensitive_info: [...] }");
+  }
+  for (const item of parsed.sensitive_info) {
+    if (!item || typeof item !== "object") {
+      throw new Error("Local LLM detection format error: each sensitive_info item must be an object");
+    }
+    if (!String(item.text || "").trim()) {
+      throw new Error("Local LLM detection format error: each item must include non-empty text");
+    }
+    if (!String(item.entity_type || "").trim()) {
+      throw new Error("Local LLM detection format error: each item must include entity_type");
+    }
+    if (!Number.isFinite(Number(item.score))) {
+      throw new Error("Local LLM detection format error: each item must include numeric score");
+    }
+  }
 }
 
 function parseJsonObject(text) {
@@ -313,6 +550,7 @@ function semanticMatchFallback(fact, sensitive) {
 async function callOllamaJson(config, prompt, temperature = 0.4, extraOptions = {}) {
   const ollamaBaseUrl = normalizeBaseUrl(config?.ollamaBaseUrl, DEFAULT_OLLAMA_BASE_URL);
   const ollamaModel = String(config?.ollamaModel || "").trim() || DEFAULT_OLLAMA_MODEL;
+  const { format, ...restOptions } = extraOptions;
 
   const response = await fetch(`${ollamaBaseUrl}/api/chat`, {
     method: "POST",
@@ -320,8 +558,8 @@ async function callOllamaJson(config, prompt, temperature = 0.4, extraOptions = 
     body: JSON.stringify({
       model: ollamaModel,
       stream: false,
-      format: "json",
-      options: { temperature, ...extraOptions },
+      format: format || "json",
+      options: { temperature, ...restOptions },
       messages: [
         {
           role: "system",
@@ -347,6 +585,47 @@ async function callOllamaJson(config, prompt, temperature = 0.4, extraOptions = 
 function getPolicyText(policy) {
   const key = String(policy || "").trim().toLowerCase();
   return POLICY_TEXTS[key] || POLICY_TEXTS.gpt;
+}
+
+function getPolicyActors(policy) {
+  const key = String(policy || "").trim().toLowerCase();
+  return POLICY_ACTORS[key] || POLICY_ACTORS.gpt;
+}
+
+function countRegexMatches(text, regex) {
+  const source = String(text || "");
+  const flags = regex.flags.includes("g") ? regex.flags : `${regex.flags}g`;
+  const globalRegex = new RegExp(regex.source, flags);
+  const matches = source.match(globalRegex);
+  return matches ? matches.length : 0;
+}
+
+function countPolicyMatchesByType(policyText, sensitiveType) {
+  const type = normalizeEntityType(sensitiveType);
+  const text = String(policyText || "");
+  if (!text) {
+    return 0;
+  }
+
+  const patternsByType = {
+    NAME: [/\bname(s)?\b/gi, /\bfull name\b/gi],
+    ADDRESS: [/\baddress(es)?\b/gi, /\blocation\b/gi, /\bhome address\b/gi],
+    EMAIL: [/\bemail(s)?\b/gi, /\bemail address(es)?\b/gi],
+    PHONE_NUMBER: [/\bphone\b/gi, /\bphone number(s)?\b/gi, /\bcontact number(s)?\b/gi],
+    ID: [/\bidentifier(s)?\b/gi, /\bid number(s)?\b/gi, /\bpassport\b/gi, /\bdriver'?s license\b/gi, /\bssn\b/gi, /\btaxpayer\b/gi],
+    ONLINE_IDENTITY: [/\bip address(es)?\b/gi, /\busername(s)?\b/gi, /\burl(s)?\b/gi, /\bpassword(s)?\b/gi, /\bkey(s)?\b/gi],
+    GEO_LOCATION: [/\blocation(s)?\b/gi, /\bcity\b/gi, /\bcountry\b/gi, /\bregion\b/gi, /\bgeograph(y|ic)\b/gi],
+    AFFILIATION: [/\borganization(s)?\b/gi, /\bcompany|companies\b/gi, /\bschool(s)?\b/gi, /\buniversit(y|ies)\b/gi, /\binstitution(s)?\b/gi],
+    DEMOGRAPHIC_ATTRIBUTE: [/\bnationality\b/gi, /\bethnicity\b/gi, /\breligion\b/gi, /\bgender\b/gi, /\bage\b/gi, /\bsexual orientation\b/gi],
+    TIME: [/\bdate(s)?\b/gi, /\btime\b/gi, /\bduration\b/gi, /\bretention\b/gi],
+    HEALTH_INFORMATION: [/\bhealth\b/gi, /\bmedical\b/gi, /\btreatment\b/gi, /\binsurance\b/gi, /\bcondition(s)?\b/gi],
+    FINANCIAL_INFORMATION: [/\bfinancial\b/gi, /\bbank account(s)?\b/gi, /\bcredit card(s)?\b/gi, /\bsalary\b/gi, /\binvestment(s)?\b/gi, /\bpayment\b/gi],
+    EDUCATIONAL_RECORD: [/\beducation(al)?\b/gi, /\bacademic\b/gi, /\btranscript(s)?\b/gi, /\bdegree(s)?\b/gi, /\bcertification(s)?\b/gi],
+  };
+
+  const patterns = patternsByType[type] || [];
+  const total = patterns.reduce((sum, regex) => sum + countRegexMatches(text, regex), 0);
+  return total;
 }
 
 async function runLocalSensitiveAnalysis(config, sensitive, policy) {
@@ -444,26 +723,37 @@ async function runCloudSensitiveAnalysis(config, sensitive, policy) {
   }
 
   const policyText = getPolicyText(policy);
+  const policyActors = getPolicyActors(policy);
   const prompt = [
-    "You are a privacy analyst for LLM apps.",
-    "The input sensitive value is a PII LABEL, not raw personal data.",
+    "You are a privacy analyst for LLM apps. Be evidence-grounded and specific.",
+    "The input sensitive value is a PII LABEL, not raw personal data. Do not invent user-specific details.",
     `PII label: ${normalizedSensitive}`,
-    "Policy summary:",
+    "Policy text:",
     policyText,
+    `Known policy actors you can choose from: ${policyActors.join(", ")}.`,
+    "Privacy risk knowledge to ground your reasoning:",
+    KNOWLEDGE_CONTEXT.map((line, index) => `${index + 1}. ${line}`).join("\n"),
     "Return JSON with this exact shape:",
     '{"facts":[{"fact":"...","accessor":"...","reason":"..."}],"risks":[{"risk":"...","risk_type":"...","explanation":"..."}]}',
     "Rules:",
-    "- facts: 1 to 4 items",
-    "- risks: 1 to 4 items",
-    "- Keep language simple and concrete",
+    "- facts: 2 to 4 items",
+    "- risks: 2 to 4 items",
+    "- Each fact MUST be a direct policy statement paraphrase tied to the PII label.",
+    "- accessor must be specific (pick from known policy actors when applicable). Avoid generic terms like 'service provider' alone.",
+    "- reason must explain why that accessor gets the data in policy context.",
+    "- Each risk MUST connect to at least one fact and one knowledge item above.",
+    "- In explanation, explicitly include: 'Policy basis: ...' and 'Knowledge basis: ...'.",
+    "- Avoid generic advice; focus on concrete user consequence.",
     "- risk_type must be one of: Surveillance, Identification, Aggregation, Phrenology / Physiognomy, Secondary use, Exclusion, Insecurity, Exposure, Distortion, Disclosure, Increased Accessibility, Intrusion",
   ].join("\n");
 
-  const parsed = await callOpenRouterJson(config, prompt, 0.2);
+  const parsed = await callOpenRouterJson(config, prompt, 0.1);
   const facts = Array.isArray(parsed?.facts) ? parsed.facts : [];
   const risks = Array.isArray(parsed?.risks) ? parsed.risks : [];
+  const policyMatchCount = countPolicyMatchesByType(policyText, normalizedSensitive);
 
   return {
+    policy_match_count: policyMatchCount,
     facts: facts
       .map((item) => ({
         fact: String(item?.fact || "").trim(),
@@ -493,45 +783,67 @@ async function runLocalSensitiveDetection(config, context) {
   }
 
   const prompt = [
-    "Extract sensitive data spans from the text.",
-    "Return strict JSON only with this exact shape:",
+    "Extract ALL sensitive spans from input text.",
+    "Output JSON only with exact shape:",
     '{"sensitive_info":[{"text":"...","entity_type":"...","score":0.0,"start":0,"end":0}]}',
-    "Rules:",
-    "- Return ALL sensitive spans you can find in the text, not just one.",
-    "- If there are multiple different PII items, include each item separately.",
-    "- If the same sensitive text appears multiple times, include each occurrence (or provide start/end for each occurrence).",
-    "- Include only explicit spans that appear verbatim in the input text.",
-    `- entity_type must be one of: ${SUPPORTED_PII_TYPES.join(", ")}.`,
-    "- For financial items like card/account/salary use FINANCIAL_INFORMATION.",
-    "- For SSN/passport/driver-license/tax IDs use ID.",
-    "- For IP/username/url/password/key use ONLINE_IDENTITY.",
-    "- For date/time/duration use TIME.",
-    "- score is 0..1 confidence.",
-    "- start and end are optional zero-based indices in input text.",
-    "- If none, return {\"sensitive_info\":[]}.",
+    `entity_type in: ${SUPPORTED_PII_TYPES.join(", ")}.`,
+    "Rules: verbatim spans only; include all matches; score in [0,1]; no prose.",
     "Input text:",
     text,
   ].join("\n");
 
-  const parsed = await callOllamaJson(config, prompt, 0.0, { num_predict: 256, num_ctx: 1024 });
-  if (!Array.isArray(parsed?.sensitive_info)) {
-    throw new Error("Local LLM detection returned invalid JSON shape: missing sensitive_info array");
+  const detectionSchema = {
+    type: "object",
+    additionalProperties: false,
+    required: ["sensitive_info"],
+    properties: {
+      sensitive_info: {
+        type: "array",
+        items: {
+          type: "object",
+          additionalProperties: false,
+          required: ["text", "entity_type", "score"],
+          properties: {
+            text: { type: "string" },
+            entity_type: { type: "string" },
+            score: { type: "number" },
+            start: { type: "integer" },
+            end: { type: "integer" },
+          },
+        },
+      },
+    },
+  };
+
+  const parsed = await callOllamaJson(config, prompt, 0.0, {
+    num_predict: 160,
+    num_ctx: 640,
+    format: detectionSchema,
+  });
+
+  assertStrictDetectionShape(parsed);
+  const sensitiveInfoArray = extractSensitiveInfoArray(parsed);
+  if (!Array.isArray(sensitiveInfoArray)) {
+    const keys =
+      parsed && typeof parsed === "object" ? Object.keys(parsed).slice(0, 8).join(", ") : typeof parsed;
+    throw new Error(`Local LLM detection returned unsupported JSON shape (keys: ${keys || "none"})`);
   }
 
-  if (parsed.sensitive_info.length === 0) {
+  if (sensitiveInfoArray.length === 0) {
     return [];
   }
 
-  const llmMapped = mapLlmEntitiesToSpans(text, parsed.sensitive_info);
-  if (llmMapped.length === 0) {
+  const llmMapped = mapLlmEntitiesToSpans(text, sensitiveInfoArray);
+  const filteredMapped = filterOutGenericLabelHits(llmMapped);
+  if (filteredMapped.length === 0) {
     throw new Error("Local LLM detection returned spans that do not map to input text");
   }
-  detectionCache.set(text, llmMapped);
+  detectionCache.set(text, filteredMapped);
   if (detectionCache.size > 50) {
     const firstKey = detectionCache.keys().next().value;
     detectionCache.delete(firstKey);
   }
-  return llmMapped;
+  return filteredMapped;
 }
 
 function shouldEnableFirebaseLogging(config) {

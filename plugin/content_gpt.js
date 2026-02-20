@@ -92,9 +92,20 @@ style.innerHTML = `
 document.getElementsByTagName('head')[0].appendChild(style);
 
 let sensitiveData = [];
-const GPT_DETECTION_DEBOUNCE_MS = 220;
+const GPT_DETECTION_DEBOUNCE_MS = 320;
 
 const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const renderHighlightedText = (rawValue, sensitiveTexts = []) => {
+  let highlightedText = String(rawValue || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const uniqueTexts = [...new Set((sensitiveTexts || []).filter(Boolean))].sort((a, b) => b.length - a.length);
+  uniqueTexts.forEach((sensitiveText) => {
+    highlightedText = highlightedText.replace(
+      new RegExp(escapeRegExp(sensitiveText), 'g'),
+      (match) => `<mark>${match}</mark>`,
+    );
+  });
+  return highlightedText.replace(/\n/g, '<br>');
+};
 
 {
   const addCloseButton = (id) => {
@@ -133,14 +144,25 @@ const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const addButton = (suggestionBox, sensitiveInfo, positionAndSizeSuggestionBox, addCloseButton) => {
 
     const sBoxDiv = document.getElementById('suggestionBox');
+    let actionsDiv = document.getElementById('suggestionActions');
+    if (!actionsDiv) {
+      actionsDiv = document.createElement('div');
+      actionsDiv.id = 'suggestionActions';
+      actionsDiv.style.display = 'flex';
+      actionsDiv.style.alignItems = 'center';
+      actionsDiv.style.justifyContent = 'flex-end';
+      actionsDiv.style.gap = '8px';
+      actionsDiv.style.marginTop = '8px';
+      sBoxDiv.appendChild(actionsDiv);
+    }
     const suggestionButton = document.createElement('button');
     suggestionButton.innerText = 'Know more...';
-    suggestionButton.style.position = 'absolute';
-    suggestionButton.style.top = '10px';
-    suggestionButton.style.right = '40px';
+    suggestionButton.style.border = 'none';
+    suggestionButton.style.background = 'transparent';
+    suggestionButton.style.padding = '0';
     suggestionButton.style.color = 'gray';
 
-    sBoxDiv.appendChild(suggestionButton);
+    actionsDiv.appendChild(suggestionButton);
 
     suggestionButton.addEventListener('mouseenter', function() {
       this.style.color = 'black';
@@ -153,11 +175,8 @@ const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const loader = document.createElement('div');
     loader.className = 'myLoader';
     loader.style.display = 'none';
-    loader.style.position = 'absolute';
-    loader.style.top = '16px';
-    loader.style.right = '22px';
     loader.style.color = 'blue';
-    sBoxDiv.appendChild(loader);
+    actionsDiv.appendChild(loader);
 
     const fetchSensitiveInfo = async (sensitiveInfo) => {
       const fetchPromises = sensitiveInfo.map((sensitive) =>
@@ -199,7 +218,10 @@ const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       tabHTML += `<div class="tab${index === 0 ? ' active' : ''}" data-index="${index}">${item.sensitive}</div>`;
       contentHTML += `<div class="tab-content" id="tab-content-${index}" style="display: ${index === 0 ? 'block' : 'none'};">`;
 
-      let cardHTML = `<div id='cards_title' style="margin-bottom: 8px;">The sensitive information <span style="background-color: orange; border-radius: 4px; padding: 2px 2px 2px 2px;"><strong>${item.sensitive}</strong></span> appears at least <strong>${item.data.facts.length}</strong> times in the privacy policy.</div><div class="dashboard">`;
+      const policyCount = Number.isFinite(Number(item?.data?.policy_match_count))
+        ? Number(item.data.policy_match_count)
+        : item.data.facts.length;
+      let cardHTML = `<div id='cards_title' style="margin-bottom: 8px;">The sensitive information <span style="background-color: orange; border-radius: 4px; padding: 2px 2px 2px 2px;"><strong>${item.sensitive}</strong></span> appears at least <strong>${policyCount}</strong> times in the privacy policy.</div><div class="dashboard">`;
       let cardFact = `<div class="card cardFact"><div "style="font-size: 18px;"><strong>Policy snippets</strong></div>`;
       let cardRisk = `<div class="card cardRisk"><div "style="font-size: 18px;"><strong>Potential risks</strong></div>`;
 
@@ -308,7 +330,7 @@ const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         highlightDiv = document.createElement('div');
         highlightDiv.setAttribute('id', 'highlightContent');
         highlightDiv.style.position = 'absolute';
-        highlightDiv.style.top = '8px';
+        highlightDiv.style.top = '16px';
         highlightDiv.style.left = '0';
         highlightDiv.style.width = '100%';
         highlightDiv.style.height = '100%';
@@ -317,6 +339,8 @@ const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         highlightDiv.style.whiteSpace = 'pre-wrap';
         highlightDiv.style.wordWrap = 'break-word';
         highlightDiv.style.overflowWrap = 'break-word';
+        highlightDiv.style.pointerEvents = 'none';
+        highlightDiv.style.boxSizing = 'border-box';
 
         const container = div.parentNode;
         container.style.position = 'relative';
@@ -327,14 +351,29 @@ const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
       const computedStyles = window.getComputedStyle(div);
       highlightDiv.style.padding = computedStyles.padding;
+      highlightDiv.style.fontFamily = computedStyles.fontFamily;
+      highlightDiv.style.fontSize = computedStyles.fontSize;
+      highlightDiv.style.fontWeight = computedStyles.fontWeight;
+      highlightDiv.style.lineHeight = computedStyles.lineHeight;
+      highlightDiv.style.letterSpacing = computedStyles.letterSpacing;
+      highlightDiv.style.textIndent = computedStyles.textIndent;
+      highlightDiv.style.textTransform = computedStyles.textTransform;
+      highlightDiv.style.borderRadius = computedStyles.borderRadius;
 
       if (div._clearDetectionTimer) {
         clearTimeout(div._clearDetectionTimer);
       }
       div._clearDetectionTimer = setTimeout(async () => {
         const value = div.innerText;
+        const previousSensitiveTexts = Array.isArray(div._clearLastSensitiveTexts)
+          ? div._clearLastSensitiveTexts
+          : [];
+        // Repaint immediately with previous detections so unchanged PII highlights stay stable while typing.
+        highlightDiv.innerHTML = renderHighlightedText(value, previousSensitiveTexts);
+
         if (!value.trim()) {
           suggestionBox.style.display = 'none';
+          div._clearLastSensitiveTexts = [];
           highlightDiv.innerHTML = '';
           return;
         }
@@ -347,8 +386,11 @@ const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         while (div._clearPendingText) {
           const currentValue = div._clearPendingText;
           div._clearPendingText = '';
+          if (div._clearLastRequestedText === currentValue) {
+            continue;
+          }
+          div._clearLastRequestedText = currentValue;
           div._clearDetectionInFlight = true;
-          let highlightedText = currentValue.replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
           try {
             const detection = await invokeClearApi("getContext", { context: currentValue });
@@ -365,21 +407,16 @@ const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
             const uniqueTexts = [...new Set(sensitiveInfo.map((item) => item.text).filter(Boolean))]
               .sort((a, b) => b.length - a.length);
-            uniqueTexts.forEach((sensitiveText) => {
-              highlightedText = highlightedText.replace(
-                new RegExp(escapeRegExp(sensitiveText), 'g'),
-                (match) => `<mark>${match}</mark>`,
-              );
-            });
-
+            div._clearLastSensitiveTexts = uniqueTexts;
+            const highlightedText = renderHighlightedText(currentValue, uniqueTexts);
             highlightDiv.innerHTML = highlightedText;
-            document.getElementById('highlightContent').innerHTML = highlightedText.replace(/\n/g, '<br>');
+            document.getElementById('highlightContent').innerHTML = highlightedText;
             addCloseButton('sgtBox');
             positionAndSizeSuggestionBox();
           } catch (error) {
             suggestionBox.innerHTML = `<div id="suggestionBox">Local PII detection failed: <strong>${(error?.message || 'Unknown error').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</strong></div>`;
             suggestionBox.style.display = 'block';
-            highlightDiv.innerHTML = currentValue.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            highlightDiv.innerHTML = renderHighlightedText(currentValue, previousSensitiveTexts);
             addCloseButton('sgtBox');
             positionAndSizeSuggestionBox();
           } finally {

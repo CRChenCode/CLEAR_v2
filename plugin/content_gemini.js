@@ -439,7 +439,10 @@ function showPopup(inputField, sensitiveInfo) {
       tabHTML += `<div class="tab${index === 0 ? ' active' : ''}" data-index="${index}">${item.sensitive.entity_type}</div>`;
       contentHTML += `<div class="tab-content" id="tab-content-${index}" style="display: ${index === 0 ? 'block' : 'none'};">`;
 
-      let cardHTML = `<div id='cards_title' style="margin-bottom: 8px;">The sensitive information <span style="background-color: orange; border-radius: 4px; padding: 2px 2px 2px 2px;"><strong>${item.sensitive.entity_type}</strong></span> appears at least <strong>${item.data.facts.length}</strong> times in the privacy policy.</div><div class="dashboard">`;
+      const policyCount = Number.isFinite(Number(item?.data?.policy_match_count))
+        ? Number(item.data.policy_match_count)
+        : item.data.facts.length;
+      let cardHTML = `<div id='cards_title' style="margin-bottom: 8px;">The sensitive information <span style="background-color: orange; border-radius: 4px; padding: 2px 2px 2px 2px;"><strong>${item.sensitive.entity_type}</strong></span> appears at least <strong>${policyCount}</strong> times in the privacy policy.</div><div class="dashboard">`;
       let cardFact = `<div class="card cardFact"><div "style="font-size: 18px;"><strong>Policy snippets</strong></div>`;
       let cardRisk = `<div class="card cardRisk"><div "style="font-size: 18px;"><strong>Potential risks</strong></div>`;
 
