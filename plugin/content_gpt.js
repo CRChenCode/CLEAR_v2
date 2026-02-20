@@ -91,16 +91,20 @@ style.innerHTML = `
 `;
 document.getElementsByTagName('head')[0].appendChild(style);
 
-let messageTimeCheck = "";
-let sensitiveCheck = "";
-let sensitiveType = "";
 let sensitiveData = [];
+const GPT_DETECTION_DEBOUNCE_MS = 220;
 
-document.body.addEventListener('input', function(event) {
+const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+{
   const addCloseButton = (id) => {
     const suggestionBox = document.getElementById('sgtBox');
     const sBoxDiv = document.getElementById(id);
+    if (!sBoxDiv || sBoxDiv.querySelector('.clear-close-btn')) {
+      return;
+    }
     const closeButton = document.createElement('button');
+    closeButton.className = 'clear-close-btn';
     closeButton.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather feather-x"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>';
     closeButton.style.position = 'absolute';
     closeButton.style.top = '4px';
@@ -261,7 +265,12 @@ document.body.addEventListener('input', function(event) {
     addCloseButton('sgtBox');
   };
 
-  document.querySelectorAll("#prompt-textarea").forEach(div => {
+  const bindPromptDiv = (div) => {
+    if (!div || div.dataset.clearBound === "1") {
+      return;
+    }
+    div.dataset.clearBound = "1";
+
     let suggestionBox;
     if (!document.getElementById('sgtBox')) {
       suggestionBox = document.createElement('div');
@@ -293,7 +302,7 @@ document.body.addEventListener('input', function(event) {
     div.style.background = 'transparent';
     div.style.zIndex = '2';
 
-    div.addEventListener('input', (event) => {
+    div.addEventListener('input', () => {
       let highlightDiv;
       if (!document.getElementById('highlightContent')) {
         highlightDiv = document.createElement('div');
@@ -319,55 +328,81 @@ document.body.addEventListener('input', function(event) {
       const computedStyles = window.getComputedStyle(div);
       highlightDiv.style.padding = computedStyles.padding;
 
-      const value = div.innerText;
+      if (div._clearDetectionTimer) {
+        clearTimeout(div._clearDetectionTimer);
+      }
+      div._clearDetectionTimer = setTimeout(async () => {
+        const value = div.innerText;
+        if (!value.trim()) {
+          suggestionBox.style.display = 'none';
+          highlightDiv.innerHTML = '';
+          return;
+        }
+        div._clearPendingText = value;
 
-      let highlightedText = value.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        if (div._clearDetectionInFlight) {
+          return;
+        }
 
-      const triggers = [
-        { phrase: "email", regex: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b/ },
-        { phrase: "contact", regex: /\b\d{3}[-.]?\d{3}[-.]?\d{4}\b/ },
-        { phrase: "address", regex: /\b(?:St\.|Street|Rd\.|Road|Ave\.|Avenue)\b/ }
-      ];
+        while (div._clearPendingText) {
+          const currentValue = div._clearPendingText;
+          div._clearPendingText = '';
+          div._clearDetectionInFlight = true;
+          let highlightedText = currentValue.replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-      let detectedSensitiveInfo = [];
+          try {
+            const detection = await invokeClearApi("getContext", { context: currentValue });
+            const sensitiveInfo = Array.isArray(detection?.sensitive_info) ? detection.sensitive_info : [];
+            const detectedSensitiveInfo = [...new Set(sensitiveInfo.map((item) => item.entity_type))];
 
-      for (let trigger of triggers) {
-        if (trigger.regex.test(value)) {
-          detectedSensitiveInfo.push(trigger.phrase);
+            if (detectedSensitiveInfo.length > 0) {
+              suggestionBox.innerHTML = `<div id="suggestionBox">You input sensitive information: <strong>${detectedSensitiveInfo.join(', ')}</strong></div>`;
+              addButton(suggestionBox, detectedSensitiveInfo, positionAndSizeSuggestionBox, addCloseButton);
+              suggestionBox.style.display = 'block';
+            } else {
+              suggestionBox.style.display = 'none';
+            }
 
-          var match = value.match(trigger.regex);
-          if (match[0] != sensitiveCheck) {
-            sensitiveCheck = match[0];
-            sensitiveType = trigger.phrase;
+            const uniqueTexts = [...new Set(sensitiveInfo.map((item) => item.text).filter(Boolean))]
+              .sort((a, b) => b.length - a.length);
+            uniqueTexts.forEach((sensitiveText) => {
+              highlightedText = highlightedText.replace(
+                new RegExp(escapeRegExp(sensitiveText), 'g'),
+                (match) => `<mark>${match}</mark>`,
+              );
+            });
+
+            highlightDiv.innerHTML = highlightedText;
+            document.getElementById('highlightContent').innerHTML = highlightedText.replace(/\n/g, '<br>');
+            addCloseButton('sgtBox');
+            positionAndSizeSuggestionBox();
+          } catch (error) {
+            suggestionBox.innerHTML = `<div id="suggestionBox">Local PII detection failed: <strong>${(error?.message || 'Unknown error').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</strong></div>`;
+            suggestionBox.style.display = 'block';
+            highlightDiv.innerHTML = currentValue.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            addCloseButton('sgtBox');
+            positionAndSizeSuggestionBox();
+          } finally {
+            div._clearDetectionInFlight = false;
           }
         }
-      }
-
-      if (detectedSensitiveInfo.length > 0) {
-        suggestionBox.innerHTML = `<div id="suggestionBox">You input sensitive information: <strong>${detectedSensitiveInfo.join(', ')}</strong></div>`;
-        addButton(suggestionBox, detectedSensitiveInfo, positionAndSizeSuggestionBox, addCloseButton);
-        suggestionBox.style.display = 'block';
-      } else {
-        suggestionBox.style.display = 'none';
-      }
-
-      triggers.forEach(trigger => {
-        highlightedText = highlightedText.replace(trigger.regex, (match) => `<mark>${match}</mark>`);
-      });
-
-      highlightDiv.innerHTML = highlightedText;
-
-      document.getElementById('highlightContent').innerHTML = highlightedText.replace(/\n/g, '<br>');
-
-      addCloseButton('sgtBox');
-      positionAndSizeSuggestionBox();
+      }, GPT_DETECTION_DEBOUNCE_MS);
     });
 
-    window.addEventListener('resize', positionAndSizeSuggestionBox);
-    window.addEventListener('scroll', positionAndSizeSuggestionBox);
-});
+    if (!window.__clearGPTPositionListenersBound) {
+      window.addEventListener('resize', positionAndSizeSuggestionBox);
+      window.addEventListener('scroll', positionAndSizeSuggestionBox);
+      window.__clearGPTPositionListenersBound = true;
+    }
+  };
 
-});
+  document.querySelectorAll("#prompt-textarea").forEach(bindPromptDiv);
+
+  const observer = new MutationObserver(() => {
+    document.querySelectorAll("#prompt-textarea").forEach(bindPromptDiv);
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+}
 
 document.body.addEventListener('click', function(event) {
   if (event.target.classList.contains('togglePolicy')) {

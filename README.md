@@ -1,6 +1,8 @@
 # CLEAR v2 (Local Ollama Mode)
 
-This version runs privacy analysis fully on the user's machine using Ollama.
+This version uses a hybrid setup:
+- Local Ollama for real-time PII detection while typing
+- OpenRouter cloud LLM for `Know more` privacy policy analysis (input is PII labels, not raw PII text)
 
 ## Quick Start
 
@@ -8,29 +10,31 @@ This version runs privacy analysis fully on the user's machine using Ollama.
 2. Pull a local model (example):
 
 ```bash
-ollama pull qwen2.5:3b-instruct-q4_0
+ollama pull qwen2.5:1.5b-instruct
 ```
 
 3. Open Chrome and go to `chrome://extensions`.
 4. Turn on `Developer mode`.
 5. Click `Load unpacked` and select this repo's `plugin` folder.
-6. Open the extension `Options` page and set:
+6. Click the CLEAR extension icon and set:
    - `Ollama Base URL`: `http://127.0.0.1:11434`
-   - `Ollama Model Name`: `qwen2.5:3b-instruct-q4_0` (or your local model)
+   - `Ollama Model Name`: `qwen2.5:1.5b-instruct` (or your local model)
+   - `OpenRouter API Key`
+   - `OpenRouter Model`: `google/gemini-2.5-flash-lite`
 7. Click `Save`.
 8. Open `https://chatgpt.com` or `https://mail.google.com`, refresh the page, and start using CLEAR.
 
-If you want usage logs in Firebase, enable `Firebase logging` in options and fill Firebase fields.
+If you want usage logs in Firebase, enable `Firebase logging` in popup (or options) and fill Firebase fields.
 
 ## Architecture
 
 1. Content scripts send requests to `plugin/background.js`.
 2. `background.js` handles:
-   - local sensitive data detection (`getContext`)
-   - local LLM privacy analysis via Ollama (`checkSensitive`)
+   - local sensitive data detection (`getContext`) with Ollama
+   - cloud privacy/risk analysis (`checkSensitive`) with OpenRouter
 3. Optional: `background.js` writes usage metadata to Firestore under `users/{uid}/...` via Firebase anonymous auth.
 
-No cloud LLM inference is required.
+Cloud LLM inference is only used for `Know more` analysis and receives PII labels rather than raw sensitive text.
 
 ## Required for Local LLM
 
@@ -38,7 +42,7 @@ No cloud LLM inference is required.
 - Pull at least one model (example):
 
 ```bash
-ollama pull qwen2.5:3b-instruct-q4_0
+ollama pull qwen2.5:1.5b-instruct
 ```
 
 ## Extension Settings
@@ -47,6 +51,13 @@ Open extension options and set:
 
 - `Ollama Base URL` (default: `http://127.0.0.1:11434`)
 - `Ollama Model Name` (must already exist locally)
+
+OpenRouter analysis settings:
+
+- Set `OpenRouter API Key`
+- Set `OpenRouter Model` (default: `google/gemini-2.5-flash-lite`)
+
+You can configure all settings from extension popup (recommended) or from the full Options page.
 
 Optional Firebase logging settings:
 
@@ -74,7 +85,8 @@ service cloud.firestore {
 ## Current Behavior
 
 - `getContext`: local LLM-only sensitive detection (errors if local LLM is unavailable or returns invalid output).
-- `checkSensitive`: local LLM synthesis of policy facts/risks with current model.
+  - Supported entity types: `NAME`, `ADDRESS`, `EMAIL`, `PHONE_NUMBER`, `ID`, `ONLINE_IDENTITY`, `GEO_LOCATION`, `AFFILIATION`, `DEMOGRAPHIC_ATTRIBUTE`, `TIME`, `HEALTH_INFORMATION`, `FINANCIAL_INFORMATION`, `EDUCATIONAL_RECORD`.
+- `checkSensitive`: OpenRouter cloud synthesis of policy facts/risks based on PII labels.
 - Records (when enabled) are stored under:
   - `users/{uid}/detections/{docId}`
   - `users/{uid}/analyses/{docId}`

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CLEAR",
-  "version": "2.2",
+  "version": "2.3",
   "description": "Context-aware privacy risk warnings for LLM interactions.",
   "permissions": [
     "activeTab",
@@ -10,12 +10,17 @@
   "host_permissions": [
     "http://127.0.0.1:11434/*",
     "http://localhost:11434/*",
+    "https://openrouter.ai/*",
     "https://identitytoolkit.googleapis.com/*",
     "https://securetoken.googleapis.com/*",
     "https://firestore.googleapis.com/*"
   ],
   "background": {
     "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "CLEAR Settings",
+    "default_popup": "popup.html"
   },
   "options_page": "options.html",
   "content_scripts": [

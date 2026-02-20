@@ -3,7 +3,25 @@ const AUTH_KEY = "clearAuth";
 const AUTH_REFRESH_GRACE_SECONDS = 60;
 
 const DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434";
-const DEFAULT_OLLAMA_MODEL = "qwen2.5:3b-instruct-q4_0";
+const DEFAULT_OLLAMA_MODEL = "qwen2.5:1.5b-instruct";
+const DEFAULT_OPENROUTER_MODEL = "google/gemini-2.5-flash-lite";
+const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1/chat/completions";
+const detectionCache = new Map();
+const SUPPORTED_PII_TYPES = [
+  "NAME",
+  "ADDRESS",
+  "EMAIL",
+  "PHONE_NUMBER",
+  "ID",
+  "ONLINE_IDENTITY",
+  "GEO_LOCATION",
+  "AFFILIATION",
+  "DEMOGRAPHIC_ATTRIBUTE",
+  "TIME",
+  "HEALTH_INFORMATION",
+  "FINANCIAL_INFORMATION",
+  "EDUCATIONAL_RECORD",
+];
 
 const POLICY_TEXTS = {
   gpt: "OpenAI may collect account details, user content, and technical usage data. Data can be used to operate services, improve models, prevent abuse, and comply with law. Data may be shared with vendors, affiliates, business partners during transfers, and legal authorities when required.",
@@ -42,11 +60,68 @@ function normalizeEntityType(value) {
   const normalized = String(value || "")
     .trim()
     .toUpperCase()
+    .replace(/-/g, "_")
     .replace(/\s+/g, "_");
-  if (!normalized) {
-    return "PERSONAL_DATA";
+  const aliases = {
+    PERSON: "NAME",
+    FULL_NAME: "NAME",
+    NAME: "NAME",
+    ADDRESS: "ADDRESS",
+    PHYSICAL_ADDRESS: "ADDRESS",
+    EMAIL: "EMAIL",
+    EMAIL_ADDRESS: "EMAIL",
+    PHONE: "PHONE_NUMBER",
+    PHONE_NUMBER: "PHONE_NUMBER",
+    CONTACT: "PHONE_NUMBER",
+    ID: "ID",
+    IDENTIFIER: "ID",
+    IDENTIFIERS: "ID",
+    SSN: "ID",
+    PASSPORT: "ID",
+    DRIVER_LICENSE: "ID",
+    TAXPAYER_IDENTIFICATION_NUMBER: "ID",
+    ONLINE_IDENTITY: "ONLINE_IDENTITY",
+    IP: "ONLINE_IDENTITY",
+    IP_ADDRESS: "ONLINE_IDENTITY",
+    USERNAME: "ONLINE_IDENTITY",
+    URL: "ONLINE_IDENTITY",
+    PASSWORD: "ONLINE_IDENTITY",
+    KEY: "ONLINE_IDENTITY",
+    GEO_LOCATION: "GEO_LOCATION",
+    LOCATION: "GEO_LOCATION",
+    CITY: "GEO_LOCATION",
+    COUNTRY: "GEO_LOCATION",
+    AFFILIATION: "AFFILIATION",
+    ORGANIZATION: "AFFILIATION",
+    COMPANY: "AFFILIATION",
+    SCHOOL: "AFFILIATION",
+    UNIVERSITY: "AFFILIATION",
+    DEMOGRAPHIC_ATTRIBUTE: "DEMOGRAPHIC_ATTRIBUTE",
+    DEMOGRAPHIC: "DEMOGRAPHIC_ATTRIBUTE",
+    NATIONALITY: "DEMOGRAPHIC_ATTRIBUTE",
+    ETHNICITY: "DEMOGRAPHIC_ATTRIBUTE",
+    RELIGION: "DEMOGRAPHIC_ATTRIBUTE",
+    GENDER: "DEMOGRAPHIC_ATTRIBUTE",
+    AGE: "DEMOGRAPHIC_ATTRIBUTE",
+    TIME: "TIME",
+    DATE: "TIME",
+    HEALTH_INFORMATION: "HEALTH_INFORMATION",
+    MEDICAL: "HEALTH_INFORMATION",
+    HEALTH: "HEALTH_INFORMATION",
+    FINANCIAL_INFORMATION: "FINANCIAL_INFORMATION",
+    FINANCIAL: "FINANCIAL_INFORMATION",
+    CREDIT_CARD: "FINANCIAL_INFORMATION",
+    BANK_ACCOUNT: "FINANCIAL_INFORMATION",
+    EDUCATIONAL_RECORD: "EDUCATIONAL_RECORD",
+    EDUCATION: "EDUCATIONAL_RECORD",
+    ACADEMIC_RECORD: "EDUCATIONAL_RECORD",
+  };
+
+  const mapped = aliases[normalized] || normalized;
+  if (SUPPORTED_PII_TYPES.includes(mapped)) {
+    return mapped;
   }
-  return normalized;
+  return "ID";
 }
 
 function normalizeScore(value, fallback = 0.75) {
@@ -83,20 +158,64 @@ function findAllOccurrences(text, needle) {
   return matches;
 }
 
+function findAllOccurrencesCaseInsensitive(text, needle) {
+  const matches = [];
+  const source = String(text || "");
+  const target = String(needle || "");
+  if (!source || !target) {
+    return matches;
+  }
+
+  const sourceLower = source.toLowerCase();
+  const targetLower = target.toLowerCase();
+  let startIndex = 0;
+  while (true) {
+    const index = sourceLower.indexOf(targetLower, startIndex);
+    if (index === -1) {
+      break;
+    }
+    matches.push({ start: index, end: index + target.length });
+    startIndex = index + target.length;
+  }
+  return matches;
+}
+
+function normalizeCandidateText(value) {
+  return String(value || "")
+    .trim()
+    .replace(/^["'`([{]+/, "")
+    .replace(/["'`)\]}.,;:!?]+$/, "")
+    .replace(/\s+/g, " ");
+}
+
 function mapLlmEntitiesToSpans(text, entities) {
   const mapped = [];
   const source = String(text || "");
   const list = Array.isArray(entities) ? entities : [];
 
   for (const entity of list) {
-    const entityText = String(entity?.text || "").trim();
+    const rawText = String(entity?.text || "").trim();
+    const entityText = normalizeCandidateText(rawText);
     if (!entityText) {
       continue;
     }
 
     const entityType = normalizeEntityType(entity?.entity_type);
     const score = normalizeScore(entity?.score, 0.78);
-    const spans = findAllOccurrences(source, entityText);
+    let spans = findAllOccurrences(source, entityText);
+    if (spans.length === 0) {
+      spans = findAllOccurrencesCaseInsensitive(source, entityText);
+    }
+    if (
+      spans.length === 0 &&
+      Number.isInteger(entity?.start) &&
+      Number.isInteger(entity?.end) &&
+      entity.start >= 0 &&
+      entity.end > entity.start &&
+      entity.end <= source.length
+    ) {
+      spans = [{ start: entity.start, end: entity.end }];
+    }
     spans.forEach((span) => {
       mapped.push({
         entity_type: entityType,
@@ -161,6 +280,11 @@ function normalizeRiskType(value) {
   return "Disclosure";
 }
 
+function normalizeOpenRouterModel(value) {
+  const model = String(value || "").trim();
+  return model || DEFAULT_OPENROUTER_MODEL;
+}
+
 function semanticMatchFallback(fact, sensitive) {
   const sentence = String(fact || "");
   const target = String(sensitive || "");
@@ -186,7 +310,7 @@ function semanticMatchFallback(fact, sensitive) {
   return target;
 }
 
-async function callOllamaJson(config, prompt, temperature = 0.4) {
+async function callOllamaJson(config, prompt, temperature = 0.4, extraOptions = {}) {
   const ollamaBaseUrl = normalizeBaseUrl(config?.ollamaBaseUrl, DEFAULT_OLLAMA_BASE_URL);
   const ollamaModel = String(config?.ollamaModel || "").trim() || DEFAULT_OLLAMA_MODEL;
 
@@ -197,7 +321,7 @@ async function callOllamaJson(config, prompt, temperature = 0.4) {
       model: ollamaModel,
       stream: false,
       format: "json",
-      options: { temperature },
+      options: { temperature, ...extraOptions },
       messages: [
         {
           role: "system",
@@ -271,26 +395,125 @@ async function runLocalSensitiveAnalysis(config, sensitive, policy) {
   };
 }
 
+async function callOpenRouterJson(config, prompt, temperature = 0.2) {
+  const apiKey = String(config?.openrouterApiKey || "").trim();
+  if (!apiKey) {
+    throw new Error("Missing OpenRouter API key. Set it in extension options.");
+  }
+
+  const model = normalizeOpenRouterModel(config?.openrouterModel);
+  const response = await fetch(OPENROUTER_BASE_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+      "HTTP-Referer": "https://clear-extension.local",
+      "X-Title": "CLEAR Extension",
+    },
+    body: JSON.stringify({
+      model,
+      temperature,
+      response_format: { type: "json_object" },
+      messages: [
+        {
+          role: "system",
+          content: "Return strict JSON only. No markdown.",
+        },
+        {
+          role: "user",
+          content: prompt,
+        },
+      ],
+    }),
+  });
+
+  if (!response.ok) {
+    const body = await response.text();
+    throw new Error(`OpenRouter request failed (${response.status}): ${body}`);
+  }
+
+  const data = await response.json();
+  const content = data?.choices?.[0]?.message?.content || "{}";
+  return parseJsonObject(content);
+}
+
+async function runCloudSensitiveAnalysis(config, sensitive, policy) {
+  const normalizedSensitive = String(sensitive || "").trim();
+  if (!normalizedSensitive) {
+    throw new Error("Invalid request: sensitive is required");
+  }
+
+  const policyText = getPolicyText(policy);
+  const prompt = [
+    "You are a privacy analyst for LLM apps.",
+    "The input sensitive value is a PII LABEL, not raw personal data.",
+    `PII label: ${normalizedSensitive}`,
+    "Policy summary:",
+    policyText,
+    "Return JSON with this exact shape:",
+    '{"facts":[{"fact":"...","accessor":"...","reason":"..."}],"risks":[{"risk":"...","risk_type":"...","explanation":"..."}]}',
+    "Rules:",
+    "- facts: 1 to 4 items",
+    "- risks: 1 to 4 items",
+    "- Keep language simple and concrete",
+    "- risk_type must be one of: Surveillance, Identification, Aggregation, Phrenology / Physiognomy, Secondary use, Exclusion, Insecurity, Exposure, Distortion, Disclosure, Increased Accessibility, Intrusion",
+  ].join("\n");
+
+  const parsed = await callOpenRouterJson(config, prompt, 0.2);
+  const facts = Array.isArray(parsed?.facts) ? parsed.facts : [];
+  const risks = Array.isArray(parsed?.risks) ? parsed.risks : [];
+
+  return {
+    facts: facts
+      .map((item) => ({
+        fact: String(item?.fact || "").trim(),
+        accessor: String(item?.accessor || "Unknown").trim() || "Unknown",
+        reason: String(item?.reason || "Not specified").trim() || "Not specified",
+      }))
+      .filter((item) => item.fact)
+      .map((item) => ({ ...item, fact_match: semanticMatchFallback(item.fact, normalizedSensitive) })),
+    risks: risks
+      .map((item) => ({
+        risk: String(item?.risk || "").trim(),
+        risk_type: normalizeRiskType(item?.risk_type),
+        explanation: String(item?.explanation || "Not specified").trim() || "Not specified",
+      }))
+      .filter((item) => item.risk),
+  };
+}
+
 async function runLocalSensitiveDetection(config, context) {
   const text = String(context || "");
   if (!text.trim()) {
     return [];
   }
 
+  if (detectionCache.has(text)) {
+    return detectionCache.get(text);
+  }
+
   const prompt = [
     "Extract sensitive data spans from the text.",
     "Return strict JSON only with this exact shape:",
-    '{"sensitive_info":[{"text":"...","entity_type":"...","score":0.0}]}',
+    '{"sensitive_info":[{"text":"...","entity_type":"...","score":0.0,"start":0,"end":0}]}',
     "Rules:",
+    "- Return ALL sensitive spans you can find in the text, not just one.",
+    "- If there are multiple different PII items, include each item separately.",
+    "- If the same sensitive text appears multiple times, include each occurrence (or provide start/end for each occurrence).",
     "- Include only explicit spans that appear verbatim in the input text.",
-    "- entity_type examples: CREDIT_CARD, PHONE_NUMBER, ADDRESS, EMAIL_ADDRESS, PERSONAL_DATA.",
+    `- entity_type must be one of: ${SUPPORTED_PII_TYPES.join(", ")}.`,
+    "- For financial items like card/account/salary use FINANCIAL_INFORMATION.",
+    "- For SSN/passport/driver-license/tax IDs use ID.",
+    "- For IP/username/url/password/key use ONLINE_IDENTITY.",
+    "- For date/time/duration use TIME.",
     "- score is 0..1 confidence.",
+    "- start and end are optional zero-based indices in input text.",
     "- If none, return {\"sensitive_info\":[]}.",
     "Input text:",
     text,
   ].join("\n");
 
-  const parsed = await callOllamaJson(config, prompt, 0.1);
+  const parsed = await callOllamaJson(config, prompt, 0.0, { num_predict: 256, num_ctx: 1024 });
   if (!Array.isArray(parsed?.sensitive_info)) {
     throw new Error("Local LLM detection returned invalid JSON shape: missing sensitive_info array");
   }
@@ -302,6 +525,11 @@ async function runLocalSensitiveDetection(config, context) {
   const llmMapped = mapLlmEntitiesToSpans(text, parsed.sensitive_info);
   if (llmMapped.length === 0) {
     throw new Error("Local LLM detection returned spans that do not map to input text");
+  }
+  detectionCache.set(text, llmMapped);
+  if (detectionCache.size > 50) {
+    const firstKey = detectionCache.keys().next().value;
+    detectionCache.delete(firstKey);
   }
   return llmMapped;
 }
@@ -484,13 +712,13 @@ async function handleCheckSensitive(config, payload) {
   const sensitive = String(payload?.sensitive || "").trim();
   const policy = String(payload?.policy || "gpt").trim().toLowerCase();
 
-  const result = await runLocalSensitiveAnalysis(config, sensitive, policy);
+  const result = await runCloudSensitiveAnalysis(config, sensitive, policy);
 
   await writeFirestoreEvent(config, "analyses", {
     createdAtUnixMs: Date.now(),
     policy,
     sensitive,
-    model: String(config?.ollamaModel || DEFAULT_OLLAMA_MODEL),
+    model: normalizeOpenRouterModel(config?.openrouterModel),
     factsCount: result.facts.length,
     risksCount: result.risks.length,
     mode: "local-ollama",

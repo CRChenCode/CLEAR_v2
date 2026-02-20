@@ -106,12 +106,13 @@
   </head>
   <body>
     <main>
-      <h1>CLEAR Local Mode Settings</h1>
+      <h1>CLEAR Settings</h1>
       <p>
-        CLEAR now runs LLM analysis locally via Ollama. Make sure Ollama is running and the selected model is already pulled.
+        Detection runs on local Ollama. Privacy policy analysis for "Know more" runs on OpenRouter using only PII labels.
       </p>
 
       <div class="section">
+        <h3>Local Detection (Ollama)</h3>
         <div class="field">
           <label for="ollamaBaseUrl">Ollama Base URL</label>
           <input id="ollamaBaseUrl" type="text" placeholder="http://127.0.0.1:11434" />
@@ -119,13 +120,25 @@
 
         <div class="field">
           <label for="ollamaModel">Ollama Model Name</label>
-          <input id="ollamaModel" type="text" placeholder="qwen2.5:3b-instruct / gemma3:4b / llama3.2:3b" />
+          <input id="ollamaModel" type="text" placeholder="qwen2.5:1.5b-instruct" />
         </div>
       </div>
 
       <div class="section">
-        <p>Optional: store usage metadata in Firebase Firestore per-user path.</p>
+        <h3>Cloud Analysis (OpenRouter)</h3>
+        <div class="field">
+          <label for="openrouterApiKey">OpenRouter API Key</label>
+          <input id="openrouterApiKey" type="password" placeholder="sk-or-v1-..." />
+        </div>
 
+        <div class="field">
+          <label for="openrouterModel">OpenRouter Model</label>
+          <input id="openrouterModel" type="text" placeholder="google/gemini-2.5-flash-lite" />
+        </div>
+      </div>
+
+      <div class="section">
+        <h3>Optional Firebase Logging</h3>
         <div class="field check">
           <input id="enableFirebaseLogging" type="checkbox" />
           <label for="enableFirebaseLogging" style="margin: 0; font-weight: 500">Enable Firebase logging</label>
@@ -149,7 +162,7 @@
 
       <div id="status"></div>
       <p>
-        Tip: test local model with <code>ollama run your-model-name</code> before using it in the extension.
+        Tip: test local model with <code>ollama run qwen2.5:1.5b-instruct</code>.
       </p>
     </main>
 
