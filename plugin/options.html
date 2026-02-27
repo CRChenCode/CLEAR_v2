@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>CLEAR Settings</title>
+    <title>CLEAR Help</title>
     <style>
       :root {
         --bg: #f5f7fb;
@@ -35,41 +35,21 @@
         margin-bottom: 8px;
       }
 
+      h3 {
+        margin-bottom: 8px;
+      }
+
       p {
         color: var(--muted);
       }
 
-      .section {
-        margin-top: 16px;
-        padding-top: 8px;
-        border-top: 1px dashed var(--border);
+      ul {
+        margin: 8px 0 0 20px;
+        color: var(--muted);
       }
 
-      .field {
-        margin: 14px 0;
-      }
-
-      label {
-        display: block;
-        font-weight: 600;
-        margin-bottom: 6px;
-      }
-
-      input[type="text"],
-      input[type="password"] {
-        width: 100%;
-        box-sizing: border-box;
-        border: 1px solid var(--border);
-        border-radius: 10px;
-        padding: 10px 12px;
-        font-size: 14px;
-      }
-
-      .check {
-        display: flex;
-        gap: 8px;
-        align-items: center;
-        color: var(--text);
+      li {
+        margin: 6px 0;
       }
 
       .actions {
@@ -106,49 +86,24 @@
   </head>
   <body>
     <main>
-      <h1>CLEAR Settings</h1>
+      <h1>CLEAR Help</h1>
       <p>
-        PII detection uses a fast local rule-based detector. Privacy policy analysis for "Know more" runs on OpenRouter using only PII labels.
+        This page is now a help page. Firebase logging credentials are hardcoded in the extension and no longer require user input.
       </p>
 
-      <div class="section">
-        <h3>Cloud Analysis (OpenRouter)</h3>
-        <div class="field">
-          <label for="openrouterApiKey">OpenRouter API Key</label>
-          <input id="openrouterApiKey" type="password" placeholder="sk-or-v1-..." />
-        </div>
-
-        <div class="field">
-          <label for="openrouterModel">OpenRouter Model</label>
-          <input id="openrouterModel" type="text" placeholder="google/gemini-2.5-flash-lite" />
-        </div>
-      </div>
-
-      <div class="section">
-        <h3>Optional Firebase Logging</h3>
-        <div class="field check">
-          <input id="enableFirebaseLogging" type="checkbox" />
-          <label for="enableFirebaseLogging" style="margin: 0; font-weight: 500">Enable Firebase logging</label>
-        </div>
-
-        <div class="field">
-          <label for="firebaseWebApiKey">Firebase Web API Key</label>
-          <input id="firebaseWebApiKey" type="password" placeholder="AIza..." />
-        </div>
-
-        <div class="field">
-          <label for="firebaseProjectId">Firebase Project ID</label>
-          <input id="firebaseProjectId" type="text" placeholder="your-project-id" />
-        </div>
-      </div>
+      <h3>Current Behavior</h3>
+      <ul>
+        <li>Risk detection runs locally in the extension.</li>
+        <li>Structured telemetry is uploaded to Firestore without raw prompt/content text.</li>
+        <li>Firebase project is fixed to <code>clearv2-19ad1</code>.</li>
+      </ul>
 
       <div class="actions">
-        <button id="saveBtn">Save</button>
         <button id="resetAuthBtn" class="secondary">Reset Firebase Session</button>
       </div>
 
       <div id="status"></div>
-      <p>Tip: only OpenRouter settings are required for Know more analysis.</p>
+      <p>Tip: if session/auth errors happen, click reset and retry one submission.</p>
     </main>
 
     <script src="options.js"></script>

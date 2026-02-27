@@ -1,54 +1,86 @@
-# CLEAR v2 (Fast Local Detection + Cloud Analysis)
+# CLEAR v2
 
-This version uses a hybrid setup:
-- Fast local `@cdssnc/sanitize-pii`-based detector for real-time PII detection while typing
-- OpenRouter cloud LLM for `Know more` privacy policy analysis (input is PII labels, not raw PII text)
+CLEAR is a Chrome extension for privacy-risk intervention during LLM use.
+
+Current deployment targets:
+- `https://chatgpt.com/*` (`plugin/content_gpt.js`)
+- `https://mail.google.com/*` (`plugin/content_gemini.js`)
+
+## What It Does
+
+- Detects sensitive information locally before submission (`getContext` in `background.js`)
+- Shows warning UI and `Know More` explanations
+- Logs structured (non-raw-text) telemetry to Firestore for study analysis
+
+Detection runs locally. Raw prompt/email text is not uploaded by the telemetry pipeline.
 
 ## Quick Start
 
-1. Open Chrome and go to `chrome://extensions`.
-2. Turn on `Developer mode`.
-3. Click `Load unpacked` and select this repo's `plugin` folder.
-4. Click the CLEAR extension icon and set:
+1. Open Chrome `chrome://extensions`
+2. Enable `Developer mode`
+3. Click `Load unpacked` and select `plugin/`
+4. Open the extension popup and set:
    - `OpenRouter API Key`
-   - `OpenRouter Model`: `google/gemini-2.5-flash-lite`
-5. Click `Save`.
-6. Open `https://chatgpt.com` or `https://mail.google.com`, refresh the page, and start using CLEAR.
-
-If you want usage logs in Firebase, enable `Firebase logging` in popup (or options) and fill Firebase fields.
+   - `OpenRouter Model` (default: `google/gemini-2.5-flash-lite`)
+5. Save and refresh ChatGPT / Gmail tabs
 
 ## Architecture
 
-1. Content scripts send requests to `plugin/background.js`.
-2. `background.js` handles:
-   - local sensitive data detection (`getContext`) with sanitize-pii patterns + supplemental recognizers
-   - cloud privacy/risk analysis (`checkSensitive`) with OpenRouter
-3. Optional: `background.js` writes usage metadata to Firestore under `users/{uid}/...` via Firebase anonymous auth.
+- `plugin/background.js`
+  - `getContext`: local rule-based sensitive detection
+  - `checkSensitive`: OpenRouter-based know-more analysis
+  - `logTelemetry`: Firestore write endpoint with telemetry sanitization
+- `plugin/content_gemini.js`
+  - Gemini submit interception + warning dialog
+  - Attempt-level behavioral logging to `study_attempts`
+- `plugin/content_gpt.js`
+  - ChatGPT warning panel + submit-time logging
+  - Attempt-level behavioral logging to `study_attempts`
 
-Cloud LLM inference is only used for `Know more` analysis and receives PII labels rather than raw sensitive text.
+## Firebase Logging (Current State)
 
-## Extension Settings
+Firebase credentials are hardcoded in code:
+- `HARDCODED_FIREBASE_WEB_API_KEY`
+- `HARDCODED_FIREBASE_PROJECT_ID`
 
-Open extension options and set:
+Defined in:
+- `plugin/background.js`
 
-OpenRouter analysis settings:
+Important:
+- Options page is now a help page (not a config form)
+- Telemetry writes via Firebase anonymous auth + Firestore REST API
 
-- Set `OpenRouter API Key`
-- Set `OpenRouter Model` (default: `google/gemini-2.5-flash-lite`)
+## Logged Collections
 
-You can configure all settings from extension popup (recommended) or from the full Options page.
+Current writes under:
+- `users/{uid}/detections/{docId}`
+- `users/{uid}/analyses/{docId}`
+- `users/{uid}/study_attempts/{docId}`
 
-Optional Firebase logging settings:
+## Attempt-Level Fields (`study_attempts`)
 
-- Enable `Firebase logging`
-- Set `Firebase Web API Key`
-- Set `Firebase Project ID`
+Both Gemini and GPT now log attempt-level records with these fields:
+- `attempt_id`, `platform`, `host`, `trigger_source`
+- `warning_triggered`, `warning_exposure_index`
+- `know_more_clicked`, `opened_evidence`
+- `input_mode`, `task_context`
+- `user_action`, `submitted`
+- `risk_types_before`, `risk_types_after`, `risk_types`
+- `num_entities_by_type_before`, `num_entities_by_type_after`, `num_entities_by_type`
+- `final_risk_detected`
+- `edit_after_warning`, `edit_delta`
+- `time_to_decision_ms`, `started_at_unix_ms`, `decision_at_unix_ms`
 
-Note: this extension currently uses Firebase REST APIs from `background.js`, so `npm install firebase` is not required.
+`user_action` values depend on platform flow, including:
+- `continue_submit`
+- `cancel_warning`
+- `close_popup`
+- `submit_no_warning`
+- `submit_detection_error`
 
-## Firestore Isolation
+`background.js` sanitizes telemetry payload keys like `context`, `prompt`, `text`, `content`, `message` before upload.
 
-Set Firestore security rules in Firebase Console:
+## Firestore Security Rule (Recommended)
 
 ```rules
 rules_version = '2';
@@ -61,15 +93,7 @@ service cloud.firestore {
 }
 ```
 
-## Current Behavior
+## Notes
 
-- `getContext`: fast local sanitize-pii based sensitive detection (no local LLM dependency).
-  - Supported entity types: `ADDRESS`, `EMAIL`, `PHONE_NUMBER`, `ID`, `ONLINE_IDENTITY`, `GEO_LOCATION`, `AFFILIATION`, `DEMOGRAPHIC_ATTRIBUTE`, `TIME`, `HEALTH_INFORMATION`, `FINANCIAL_INFORMATION`, `EDUCATIONAL_RECORD`.
-- `checkSensitive`: OpenRouter cloud synthesis of policy facts/risks based on PII labels.
-- Records (when enabled) are stored under:
-  - `users/{uid}/detections/{docId}`
-  - `users/{uid}/analyses/{docId}`
-
-## Note for Chrome Web Store
-
-Users need a valid OpenRouter API key for `Know more` analysis.
+- `Know More` cloud analysis requires a valid OpenRouter API key.
+- This extension uses Firebase REST APIs in the background worker; no Firebase JS SDK install is required.

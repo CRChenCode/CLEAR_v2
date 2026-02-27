@@ -6,6 +6,8 @@ const DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434";
 const DEFAULT_OLLAMA_MODEL = "qwen2.5:1.5b-instruct";
 const DEFAULT_OPENROUTER_MODEL = "google/gemini-2.5-flash-lite";
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1/chat/completions";
+const HARDCODED_FIREBASE_WEB_API_KEY = "AIzaSyDQkUfcdD3J-Qv--VyszhE6UhDnsCSCUts";
+const HARDCODED_FIREBASE_PROJECT_ID = "clearv2-19ad1";
 const detectionCache = new Map();
 const SUPPORTED_PII_TYPES = [
   "ADDRESS",
@@ -13,14 +15,12 @@ const SUPPORTED_PII_TYPES = [
   "PHONE_NUMBER",
   "ID",
   "ONLINE_IDENTITY",
-  "GEO_LOCATION",
   "AFFILIATION",
-  "DEMOGRAPHIC_ATTRIBUTE",
-  "TIME",
   "HEALTH_INFORMATION",
   "FINANCIAL_INFORMATION",
   "EDUCATIONAL_RECORD",
 ];
+const DISABLED_PII_TYPES = new Set(["GEO_LOCATION", "DEMOGRAPHIC_ATTRIBUTE", "TIME"]);
 
 // Derived from @cdssnc/sanitize-pii default patterns (v2.1.1).
 const SANITIZE_PII_DEFAULT_PATTERNS = [
@@ -206,6 +206,9 @@ function normalizeEntityType(value) {
   };
 
   const mapped = aliases[normalized] || normalized;
+  if (DISABLED_PII_TYPES.has(mapped)) {
+    return "ID";
+  }
   if (SUPPORTED_PII_TYPES.includes(mapped)) {
     return mapped;
   }
@@ -426,6 +429,38 @@ function isGenericLabelOnly(entityType, text) {
 function filterOutGenericLabelHits(mappedHits) {
   const list = Array.isArray(mappedHits) ? mappedHits : [];
   return list.filter((item) => !isGenericLabelOnly(item.entity_type, item.text));
+}
+
+function isDisabledEntityType(value) {
+  const normalized = String(value || "")
+    .trim()
+    .toUpperCase()
+    .replace(/-/g, "_")
+    .replace(/\s+/g, "_");
+
+  const disabledAliases = {
+    GEO_LOCATION: "GEO_LOCATION",
+    LOCATION: "GEO_LOCATION",
+    CITY: "GEO_LOCATION",
+    COUNTRY: "GEO_LOCATION",
+    DEMOGRAPHIC_ATTRIBUTE: "DEMOGRAPHIC_ATTRIBUTE",
+    DEMOGRAPHIC: "DEMOGRAPHIC_ATTRIBUTE",
+    NATIONALITY: "DEMOGRAPHIC_ATTRIBUTE",
+    ETHNICITY: "DEMOGRAPHIC_ATTRIBUTE",
+    RELIGION: "DEMOGRAPHIC_ATTRIBUTE",
+    GENDER: "DEMOGRAPHIC_ATTRIBUTE",
+    AGE: "DEMOGRAPHIC_ATTRIBUTE",
+    TIME: "TIME",
+    DATE: "TIME",
+  };
+
+  const mapped = disabledAliases[normalized] || normalized;
+  return DISABLED_PII_TYPES.has(mapped);
+}
+
+function filterOutDisabledEntityTypes(mappedHits) {
+  const list = Array.isArray(mappedHits) ? mappedHits : [];
+  return list.filter((item) => !isDisabledEntityType(item?.entity_type));
 }
 
 function extractSensitiveInfoArray(parsed) {
@@ -853,12 +888,9 @@ async function runLocalSensitiveDetection(config, context) {
     { entity_type: "EMAIL", score: 0.98, regex: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g },
     { entity_type: "ID", score: 0.96, regex: /\b\d{3}-\d{2}-\d{4}\b/g }, // US SSN
     { entity_type: "ONLINE_IDENTITY", score: 0.9, regex: /\bhttps?:\/\/[^\s/$.?#].[^\s]*\b/g }, // URL
-    { entity_type: "TIME", score: 0.86, regex: /\b(?:\d{1,2}[:/.-]\d{1,2}(?:[:/.-]\d{2,4})?|\d{4}-\d{2}-\d{2})\b/g },
     { entity_type: "HEALTH_INFORMATION", score: 0.75, regex: /\b(diabetes|hypertension|asthma|cancer|allergy|medical record|insurance)\b/gi },
     { entity_type: "EDUCATIONAL_RECORD", score: 0.75, regex: /\b(transcript|gpa|degree|diploma|certification|academic record)\b/gi },
     { entity_type: "AFFILIATION", score: 0.72, regex: /\b(university|college|company|inc\.?|llc|hospital|school|organization)\b/gi },
-    { entity_type: "DEMOGRAPHIC_ATTRIBUTE", score: 0.72, regex: /\b(nationality|ethnicity|religion|gender|male|female|age\s*\d{1,3})\b/gi },
-    { entity_type: "GEO_LOCATION", score: 0.72, regex: /\b(in|from|at)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2})\b/g },
   );
 
   const hits = [];
@@ -897,7 +929,7 @@ async function runLocalSensitiveDetection(config, context) {
     deduped.push(hit);
   }
 
-  const filtered = filterOutGenericLabelHits(deduped);
+  const filtered = filterOutDisabledEntityTypes(filterOutGenericLabelHits(deduped));
   detectionCache.set(text, filtered);
   if (detectionCache.size > 100) {
     const firstKey = detectionCache.keys().next().value;
@@ -906,8 +938,16 @@ async function runLocalSensitiveDetection(config, context) {
   return filtered;
 }
 
+function getFirebaseWebApiKey(config) {
+  return HARDCODED_FIREBASE_WEB_API_KEY;
+}
+
+function getFirebaseProjectId(config) {
+  return HARDCODED_FIREBASE_PROJECT_ID;
+}
+
 function shouldEnableFirebaseLogging(config) {
-  return Boolean(config?.enableFirebaseLogging && config?.firebaseWebApiKey && config?.firebaseProjectId);
+  return Boolean(getFirebaseWebApiKey(config) && getFirebaseProjectId(config));
 }
 
 async function createAnonymousSession(apiKey) {
@@ -961,6 +1001,7 @@ async function getOrCreateAuthState(config) {
   if (!shouldEnableFirebaseLogging(config)) {
     return null;
   }
+  const firebaseWebApiKey = getFirebaseWebApiKey(config);
 
   const now = Math.floor(Date.now() / 1000);
   const authState = (await getStored(AUTH_KEY)) || null;
@@ -975,7 +1016,7 @@ async function getOrCreateAuthState(config) {
   if (authState?.refreshToken) {
     try {
       const refreshed = await refreshSession(
-        config.firebaseWebApiKey,
+        firebaseWebApiKey,
         authState.refreshToken,
         authState.uid,
       );
@@ -986,7 +1027,7 @@ async function getOrCreateAuthState(config) {
     }
   }
 
-  const created = await createAnonymousSession(config.firebaseWebApiKey);
+  const created = await createAnonymousSession(firebaseWebApiKey);
   await setStored(AUTH_KEY, created);
   return created;
 }
@@ -1040,7 +1081,7 @@ async function writeFirestoreEvent(config, subcollection, data) {
     return;
   }
 
-  const projectId = String(config.firebaseProjectId || "").trim();
+  const projectId = getFirebaseProjectId(config);
   const uid = String(authState.uid || "").trim();
   if (!projectId || !uid) {
     return;
@@ -1060,6 +1101,68 @@ async function writeFirestoreEvent(config, subcollection, data) {
     },
     body: JSON.stringify(toFirestoreDocument(data)),
   });
+}
+
+function sanitizeTelemetrySubcollection(value) {
+  const normalized = String(value || "").trim();
+  if (!normalized) {
+    return "study_events";
+  }
+  if (/^[A-Za-z0-9_-]{1,64}$/.test(normalized)) {
+    return normalized;
+  }
+  return "study_events";
+}
+
+function sanitizeTelemetryData(value) {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeTelemetryData(item));
+  }
+  if (typeof value === "object") {
+    const blockedKeys = new Set([
+      "context",
+      "raw_context",
+      "prompt",
+      "raw_prompt",
+      "text",
+      "raw_text",
+      "content",
+      "message",
+    ]);
+    const result = {};
+    Object.entries(value).forEach(([key, val]) => {
+      if (blockedKeys.has(String(key).toLowerCase())) {
+        return;
+      }
+      result[key] = sanitizeTelemetryData(val);
+    });
+    return result;
+  }
+  return value;
+}
+
+async function handleLogTelemetry(config, payload, sender) {
+  const subcollection = sanitizeTelemetrySubcollection(payload?.subcollection);
+  const rawData = payload?.data && typeof payload.data === "object" ? payload.data : {};
+  const data = sanitizeTelemetryData(rawData) || {};
+
+  let pageHost = null;
+  try {
+    pageHost = sender?.url ? new URL(sender.url).hostname : null;
+  } catch (error) {
+    pageHost = null;
+  }
+
+  await writeFirestoreEvent(config, subcollection, {
+    ...data,
+    createdAtUnixMs: Date.now(),
+    pageHost,
+  });
+
+  return { logged: true, subcollection };
 }
 
 async function handleGetContext(config, payload) {
@@ -1111,6 +1214,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
       if (message.endpoint === "checkSensitive") {
         return handleCheckSensitive(config, message.payload || {});
+      }
+      if (message.endpoint === "logTelemetry") {
+        return handleLogTelemetry(config, message.payload || {}, sender);
       }
       throw new Error(`Unsupported endpoint: ${message.endpoint}`);
     })
