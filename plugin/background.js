@@ -1,5 +1,6 @@
 const CONFIG_KEY = "clearConfig";
 const AUTH_KEY = "clearAuth";
+const PARTICIPANT_ID_KEY = "clearParticipantId";
 const AUTH_REFRESH_GRACE_SECONDS = 60;
 
 const DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434";
@@ -960,7 +961,15 @@ async function createAnonymousSession(apiKey) {
     },
   );
   if (!response.ok) {
-    throw new Error(`Anonymous sign-in failed: ${response.status}`);
+    let firebaseReason = "";
+    try {
+      const errorBody = await response.json();
+      firebaseReason = String(errorBody?.error?.message || "").trim();
+    } catch (error) {
+      firebaseReason = "";
+    }
+    const detail = firebaseReason ? ` (${firebaseReason})` : "";
+    throw new Error(`Anonymous sign-in failed: ${response.status}${detail}`);
   }
   const data = await response.json();
   const expiresAtEpochSec = Math.floor(Date.now() / 1000) + Number(data.expiresIn || 3600);
@@ -985,7 +994,15 @@ async function refreshSession(apiKey, refreshToken, uid) {
     },
   );
   if (!response.ok) {
-    throw new Error(`Token refresh failed: ${response.status}`);
+    let firebaseReason = "";
+    try {
+      const errorBody = await response.json();
+      firebaseReason = String(errorBody?.error?.message || "").trim();
+    } catch (error) {
+      firebaseReason = "";
+    }
+    const detail = firebaseReason ? ` (${firebaseReason})` : "";
+    throw new Error(`Token refresh failed: ${response.status}${detail}`);
   }
   const data = await response.json();
   const expiresAtEpochSec = Math.floor(Date.now() / 1000) + Number(data.expires_in || 3600);
@@ -1086,6 +1103,15 @@ async function writeFirestoreEvent(config, subcollection, data) {
   if (!projectId || !uid) {
     return;
   }
+  const participantIdRaw = await getStored(PARTICIPANT_ID_KEY);
+  const participantId = /^[A-Za-z0-9_-]{1,64}$/.test(String(participantIdRaw || "").trim())
+    ? String(participantIdRaw).trim()
+    : null;
+  const payload = {
+    ...(data && typeof data === "object" ? data : {}),
+    firebase_uid: uid,
+    participant_id: participantId,
+  };
 
   const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
     projectId,
@@ -1099,8 +1125,21 @@ async function writeFirestoreEvent(config, subcollection, data) {
       "Content-Type": "application/json",
       Authorization: `Bearer ${authState.idToken}`,
     },
-    body: JSON.stringify(toFirestoreDocument(data)),
+    body: JSON.stringify(toFirestoreDocument(payload)),
   });
+}
+
+async function safeWriteFirestoreEvent(config, subcollection, data) {
+  try {
+    await writeFirestoreEvent(config, subcollection, data);
+    return true;
+  } catch (error) {
+    console.warn(
+      `Telemetry write skipped for ${String(subcollection || "unknown")}:`,
+      error,
+    );
+    return false;
+  }
 }
 
 function sanitizeTelemetrySubcollection(value) {
@@ -1156,20 +1195,20 @@ async function handleLogTelemetry(config, payload, sender) {
     pageHost = null;
   }
 
-  await writeFirestoreEvent(config, subcollection, {
+  const logged = await safeWriteFirestoreEvent(config, subcollection, {
     ...data,
     createdAtUnixMs: Date.now(),
     pageHost,
   });
 
-  return { logged: true, subcollection };
+  return { logged, subcollection };
 }
 
 async function handleGetContext(config, payload) {
   const context = String(payload?.context || "");
   const sensitiveInfo = await runLocalSensitiveDetection(config, context);
 
-  await writeFirestoreEvent(config, "detections", {
+  await safeWriteFirestoreEvent(config, "detections", {
     createdAtUnixMs: Date.now(),
     contextLength: context.length,
     resultCount: sensitiveInfo.length,
@@ -1189,7 +1228,7 @@ async function handleCheckSensitive(config, payload) {
 
   const result = await runCloudSensitiveAnalysis(config, sensitive, policy);
 
-  await writeFirestoreEvent(config, "analyses", {
+  await safeWriteFirestoreEvent(config, "analyses", {
     createdAtUnixMs: Date.now(),
     policy,
     sensitive,
