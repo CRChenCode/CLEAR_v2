@@ -37,15 +37,6 @@
       "js": [
         "content_gemini.js"
       ]
-    },
-    {
-      "matches": [
-        "*://www.amazon.com/*",
-        "*://amazon.com/*"
-      ],
-      "js": [
-        "content_rufus.js"
-      ]
     }
   ]
 }

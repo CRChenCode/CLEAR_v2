@@ -88,10 +88,6 @@ OpenAI states personal information may be disclosed to vendors and service provi
 Google states some Gemini conversations may be reviewed by human reviewers to improve quality and model behavior, and reviewed data may be retained separately for a period of time.
 Google states data can be used to improve Google products and machine-learning systems, and relevant data may be shared with service providers or law enforcement when required.
 Google states account settings can affect retention windows and data controls, while some operational retention may still occur for service and security purposes.`,
-  amazon: `Amazon states it collects customer-provided information (account/profile details, contact data, addresses, payment information, identity documents, age, communications, uploaded content, and voice/images/videos), automatic usage/device/browser data, and data from other sources.
-Amazon states it uses personal information to operate and improve services, fulfill orders and payments, provide support, personalize recommendations, communicate via phone/email/chat, prevent fraud, assess credit risks, comply with legal obligations, and deliver advertising.
-Amazon states it may share personal information with affiliates, third-party transaction partners, service providers, business transfer counterparties, and authorities when required to comply with law or protect rights and safety.
-Amazon states ads systems may use identifiers (cookies/device identifiers/derived codes), and users can adjust advertising and privacy choices through account settings and notices.`,
 };
 
 const POLICY_ACTORS = {
@@ -112,16 +108,6 @@ const POLICY_ACTORS = {
     "Other Google services (for integrated features)",
     "Government authorities / law enforcement",
     "Workspace organization administrators",
-  ],
-  amazon: [
-    "Amazon",
-    "Amazon affiliates",
-    "Third-party sellers / transaction partners",
-    "Third-party service providers",
-    "Advertising partners / ad companies",
-    "Business transfer counterparties",
-    "Government authorities / law enforcement",
-    "Credit bureaus and fraud-prevention organizations",
   ],
 };
 
