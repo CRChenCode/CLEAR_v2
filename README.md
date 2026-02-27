@@ -19,10 +19,7 @@ Detection runs locally. Raw prompt/email text is not uploaded by the telemetry p
 1. Open Chrome `chrome://extensions`
 2. Enable `Developer mode`
 3. Click `Load unpacked` and select `plugin/`
-4. Open the extension popup and set:
-   - `OpenRouter API Key`
-   - `OpenRouter Model` (default: `google/gemini-2.5-flash-lite`)
-5. Save and refresh ChatGPT / Gmail tabs
+4. Refresh ChatGPT / Gmail tabs and start using CLEAR
 
 ## Architecture
 
@@ -47,6 +44,7 @@ Defined in:
 - `plugin/background.js`
 
 Important:
+- Popup page is now a help page (not a config form)
 - Options page is now a help page (not a config form)
 - Telemetry writes via Firebase anonymous auth + Firestore REST API
 
@@ -59,24 +57,36 @@ Current writes under:
 
 ## Attempt-Level Fields (`study_attempts`)
 
-Both Gemini and GPT now log attempt-level records with these fields:
-- `attempt_id`, `platform`, `host`, `trigger_source`
-- `warning_triggered`, `warning_exposure_index`
-- `know_more_clicked`, `opened_evidence`
-- `input_mode`, `task_context`
-- `user_action`, `submitted`
-- `risk_types_before`, `risk_types_after`, `risk_types`
-- `num_entities_by_type_before`, `num_entities_by_type_after`, `num_entities_by_type`
-- `final_risk_detected`
-- `edit_after_warning`, `edit_delta`
-- `time_to_decision_ms`, `started_at_unix_ms`, `decision_at_unix_ms`
+Both Gemini and GPT log a structured attempt record. Field dictionary:
 
-`user_action` values depend on platform flow, including:
-- `continue_submit`
-- `cancel_warning`
-- `close_popup`
-- `submit_no_warning`
-- `submit_detection_error`
+| Field | Meaning | Example |
+| --- | --- | --- |
+| `attempt_id` | Unique ID for one submission attempt | `gpt_1740645123456_ab12cd34` |
+| `platform` | Source platform | `gpt` |
+| `host` | Page host | `chatgpt.com` |
+| `trigger_source` | How submit was triggered | `enter_key` |
+| `started_at_unix_ms` | Attempt start time (ms) | `1740645123000` |
+| `decision_at_unix_ms` | Final decision time (ms) | `1740645128450` |
+| `warning_triggered` | Whether warning appeared | `true` |
+| `warning_exposure_index` | kth warning for this participant/device | `7` |
+| `know_more_clicked` | Whether user clicked Know More | `true` |
+| `opened_evidence` | Whether policy/risk detail was expanded | `false` |
+| `time_to_decision_ms` | Time from warning to decision | `5450` |
+| `input_mode` | Input behavior type | `mixed` |
+| `task_context` | Self-reported task context | `work` |
+| `user_action` | Final behavior label | `continue_submit` |
+| `submitted` | Whether content was eventually submitted | `true` |
+| `risk_types_before` | Entity types before warning action | `["EMAIL","PHONE_NUMBER"]` |
+| `risk_types_after` | Entity types at final submission point | `["EMAIL"]` |
+| `risk_types` | Final risk types (shortcut of after) | `["EMAIL"]` |
+| `num_entities_by_type_before` | Entity counts before warning action | `{"EMAIL":1,"PHONE_NUMBER":1}` |
+| `num_entities_by_type_after` | Entity counts at final submission point | `{"EMAIL":1}` |
+| `num_entities_by_type` | Final entity counts (shortcut of after) | `{"EMAIL":1}` |
+| `final_risk_detected` | Whether any sensitive entity remains at final point | `true` |
+| `edit_after_warning` | Whether entity count changed after warning | `true` |
+| `edit_delta` | Reduction in total entity count (`before - after`) | `1` |
+
+Common `user_action` values: `continue_submit`, `cancel_warning`, `close_popup`, `submit_no_warning`, `submit_detection_error`.
 
 `background.js` sanitizes telemetry payload keys like `context`, `prompt`, `text`, `content`, `message` before upload.
 
