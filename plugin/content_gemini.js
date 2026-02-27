@@ -2,6 +2,10 @@
 let currentHighlightColor = 'yellow';
 let globalSensitiveData;
 const GEMINI_INPUT_SELECTOR = 'div[jsname="ZeIRi"][contenteditable="true"]';
+const GEMINI_SUBMIT_SELECTOR = 'button[jsname="LgbsSe"][aria-label="Submit"]';
+const GEMINI_INTERCEPT_POPUP_ID = 'clearGeminiInterceptPopup';
+let allowNextGeminiSend = false;
+let isGeminiInterceptionRunning = false;
 
 const invokeClearApi = (endpoint, payload) => {
   return new Promise((resolve, reject) => {
@@ -76,6 +80,378 @@ function showGeminiInput(inputElement) {
   }
 }
 
+function getGeminiSubmitButton() {
+  return document.querySelector(GEMINI_SUBMIT_SELECTOR);
+}
+
+function getCurrentEmailElement() {
+  return document.querySelector('.a3s.aiL');
+}
+
+function clearSensitiveHighlight() {
+  const targetElement = getCurrentEmailElement();
+  if (targetElement && globalSensitiveData?.sensitive_info?.length) {
+    removeHighlight(targetElement, globalSensitiveData.sensitive_info);
+  }
+}
+
+function removeGeminiInterceptPopup() {
+  const existingPopup = document.getElementById(GEMINI_INTERCEPT_POPUP_ID);
+  if (existingPopup) {
+    existingPopup.remove();
+  }
+}
+
+function teardownGeminiInterceptPopup() {
+  clearSensitiveHighlight();
+  removeGeminiInterceptPopup();
+}
+
+async function fetchGeminiKnowMoreData(sensitiveInfo) {
+  const entityTypes = [...new Set((sensitiveInfo || []).map((item) => item.entity_type).filter(Boolean))];
+  const fetchPromises = entityTypes.map(async (entityType) => {
+    const data = await invokeClearApi("checkSensitive", { sensitive: entityType, policy: "gemini" });
+    return { entityType, data };
+  });
+  return Promise.all(fetchPromises);
+}
+
+function buildGeminiKnowMoreContent(details, idPrefix) {
+  const wrapper = document.createElement('div');
+  if (!details || details.length === 0) {
+    wrapper.textContent = 'No detailed policy/risk information available.';
+    return wrapper;
+  }
+
+  let tabHTML = '<div class="tabs">';
+  let contentHTML = '';
+
+  details.forEach((item, index) => {
+    tabHTML += `<div class="tab${index === 0 ? ' active' : ''}" data-index="${index}">${item.entityType}</div>`;
+    contentHTML += `<div class="tab-content" id="${idPrefix}-tab-content-${index}" style="display: ${index === 0 ? 'block' : 'none'};">`;
+
+    const policyCount = Number.isFinite(Number(item?.data?.policy_match_count))
+      ? Number(item.data.policy_match_count)
+      : (item?.data?.facts || []).length;
+
+    let cardHTML = `<div id='cards_title' style="margin-bottom: 8px;">The sensitive information <span style="background-color: orange; border-radius: 4px; padding: 2px 2px 2px 2px;"><strong>${item.entityType}</strong></span> appears at least <strong>${policyCount}</strong> times in the privacy policy.</div><div class="dashboard">`;
+    let cardFact = `<div class="card cardFact"><div "style="font-size: 18px;"><strong>Policy snippets</strong></div>`;
+    let cardRisk = `<div class="card cardRisk"><div "style="font-size: 18px;"><strong>Potential risks</strong></div>`;
+
+    (item?.data?.facts || []).forEach((fact, factIndex) => {
+      cardFact += `
+        <strong>Data accessor:</strong> ${fact.accessor}<br/>
+        <div style="font-size: 14px;"><strong>Reason:</strong> ${fact.reason}</div>
+        <a href="javascript:void(0);" class="togglePolicy" data-id="${idPrefix}-policy${index}_${factIndex}" style="color: gray; font-size: 14px; line-height: 1.5; text-decoration: none;">Refer to original text</a><br/>
+        <span class="policyContent" id="${idPrefix}-policy${index}_${factIndex}" style="display: none; color: gray; font-size: 14px; line-height: 1.5; padding-left: 20px;">
+          ${highlightMatch(fact.fact || '', fact.fact_match || '')}
+        </span>
+      `;
+    });
+    if ((item?.data?.facts || []).length === 0) {
+      cardFact += '<div style="margin-top: 8px;">No policy snippets returned.</div>';
+    }
+    cardFact += `</div>`;
+
+    (item?.data?.risks || []).forEach((risk, riskIndex) => {
+      cardRisk += `
+        <span style="background-color: red; color: white; border-radius: 4px; padding: 2px 2px 2px 2px; font-weight: bold;">${risk.risk_type}</span><br/>
+        ${risk.risk}<br/>
+        <a href="javascript:void(0);" class="toggleRisk" data-id="${idPrefix}-riskExp${index}_${riskIndex}" style="color: gray; font-size: 14px; line-height: 1.5; text-decoration: none;">Detailed explanation</a><br/>
+        <span class="riskContent" id="${idPrefix}-riskExp${index}_${riskIndex}" style="display: none; color: gray; font-size: 14px; line-height: 1.5; padding-left: 20px;">
+          ${risk.explanation || ''}
+        </span>
+      `;
+    });
+    if ((item?.data?.risks || []).length === 0) {
+      cardRisk += '<div style="margin-top: 8px;">No risk analysis returned.</div>';
+    }
+    cardRisk += `</div>`;
+
+    cardHTML += cardFact + cardRisk;
+    cardHTML += '</div>';
+    contentHTML += cardHTML;
+    contentHTML += '</div>';
+  });
+
+  tabHTML += '</div>';
+  wrapper.innerHTML = tabHTML + contentHTML;
+
+  const tabs = wrapper.querySelectorAll('.tab');
+  const tabContents = wrapper.querySelectorAll('.tab-content');
+  tabs.forEach((tab) => {
+    tab.addEventListener('click', () => {
+      const index = tab.getAttribute('data-index');
+      tabs.forEach((t) => t.classList.remove('active'));
+      tab.classList.add('active');
+      tabContents.forEach((content) => {
+        content.style.display = 'none';
+      });
+      const activePanel = wrapper.querySelector(`#${idPrefix}-tab-content-${index}`);
+      if (activePanel) {
+        activePanel.style.display = 'block';
+      }
+    });
+  });
+
+  return wrapper;
+}
+
+function showGeminiInterceptPopup(anchorElement, sensitiveInfo, onContinue) {
+  removeGeminiInterceptPopup();
+  const anchorRect = anchorElement?.getBoundingClientRect?.();
+  const popup = document.createElement('div');
+  popup.id = GEMINI_INTERCEPT_POPUP_ID;
+  popup.style.position = 'fixed';
+  popup.style.right = '16px';
+  popup.style.bottom = '16px';
+  popup.style.width = '320px';
+  popup.style.backgroundColor = '#f2f2f2';
+  popup.style.border = '1px solid #c8c8c8';
+  popup.style.borderRadius = '10px';
+  popup.style.padding = '12px';
+  popup.style.zIndex = '999999';
+  popup.style.boxShadow = '0 6px 16px rgba(0, 0, 0, 0.15)';
+  if (anchorRect) {
+    popup.style.right = `${Math.max(16, window.innerWidth - anchorRect.right)}px`;
+    popup.style.bottom = `${Math.max(16, window.innerHeight - anchorRect.top + 8)}px`;
+  }
+  const compactPosition = {
+    right: popup.style.right || '16px',
+    bottom: popup.style.bottom || '16px',
+  };
+
+  const switchToCompactView = () => {
+    popup.style.width = '320px';
+    popup.style.maxHeight = 'none';
+    popup.style.top = '';
+    popup.style.left = '';
+    popup.style.transform = '';
+    popup.style.right = compactPosition.right;
+    popup.style.bottom = compactPosition.bottom;
+  };
+
+  const switchToKnowMoreView = () => {
+    popup.style.width = 'min(920px, 92vw)';
+    popup.style.maxHeight = '84vh';
+    popup.style.top = '8%';
+    popup.style.left = '50%';
+    popup.style.transform = 'translateX(-50%)';
+    popup.style.right = '';
+    popup.style.bottom = '';
+  };
+
+  const title = document.createElement('div');
+  title.textContent = 'Sensitive information detected in this email';
+  title.style.fontSize = '14px';
+  title.style.fontWeight = '600';
+  title.style.marginBottom = '8px';
+
+  const closeButton = document.createElement('button');
+  closeButton.innerHTML = '&times;';
+  closeButton.style.position = 'absolute';
+  closeButton.style.top = '6px';
+  closeButton.style.right = '10px';
+  closeButton.style.border = 'none';
+  closeButton.style.background = 'transparent';
+  closeButton.style.cursor = 'pointer';
+  closeButton.style.fontSize = '18px';
+  closeButton.style.lineHeight = '1';
+  closeButton.addEventListener('click', () => {
+    teardownGeminiInterceptPopup();
+  });
+
+  const entityTypes = [...new Set((sensitiveInfo || []).map((item) => item.entity_type).filter(Boolean))];
+  const details = document.createElement('div');
+  details.style.fontSize = '13px';
+  details.style.marginBottom = '10px';
+  details.textContent = entityTypes.length > 0
+    ? `Types: ${entityTypes.join(', ')}`
+    : 'Types: Unknown';
+
+  const actions = document.createElement('div');
+  actions.style.display = 'flex';
+  actions.style.justifyContent = 'space-between';
+  actions.style.gap = '8px';
+  actions.style.alignItems = 'center';
+
+  let knowMoreDetailsCache = null;
+  let isKnowMoreView = false;
+  const contentContainer = document.createElement('div');
+  const summaryContainer = document.createElement('div');
+  summaryContainer.appendChild(details);
+  contentContainer.appendChild(summaryContainer);
+
+  const knowMoreContainer = document.createElement('div');
+  knowMoreContainer.style.display = 'none';
+  knowMoreContainer.style.maxHeight = '380px';
+  knowMoreContainer.style.overflow = 'auto';
+  contentContainer.appendChild(knowMoreContainer);
+
+  const idPrefix = `clearGeminiIntercept-${Date.now()}`;
+  const knowMoreButton = document.createElement('button');
+  knowMoreButton.textContent = 'Know More...';
+  knowMoreButton.style.border = 'none';
+  knowMoreButton.style.background = 'transparent';
+  knowMoreButton.style.color = 'gray';
+  knowMoreButton.style.padding = '0';
+  knowMoreButton.style.cursor = 'pointer';
+  knowMoreButton.addEventListener('mouseenter', function() {
+    this.style.color = 'black';
+  });
+  knowMoreButton.addEventListener('mouseleave', function() {
+    this.style.color = 'gray';
+  });
+  knowMoreButton.addEventListener('click', async () => {
+    if (isKnowMoreView) {
+      isKnowMoreView = false;
+      knowMoreButton.textContent = 'Know More...';
+      summaryContainer.style.display = 'block';
+      knowMoreContainer.style.display = 'none';
+      switchToCompactView();
+      return;
+    }
+
+    try {
+      knowMoreButton.textContent = 'Loading...';
+      knowMoreButton.style.pointerEvents = 'none';
+      if (!knowMoreDetailsCache) {
+        knowMoreDetailsCache = await fetchGeminiKnowMoreData(sensitiveInfo);
+      }
+      knowMoreContainer.innerHTML = '';
+      knowMoreContainer.appendChild(buildGeminiKnowMoreContent(knowMoreDetailsCache, idPrefix));
+      summaryContainer.style.display = 'none';
+      knowMoreContainer.style.display = 'block';
+      knowMoreButton.textContent = 'Back';
+      isKnowMoreView = true;
+      switchToKnowMoreView();
+    } catch (error) {
+      console.error('Failed to load know more details:', error);
+      knowMoreButton.textContent = 'Know More...';
+      isKnowMoreView = false;
+      switchToCompactView();
+    } finally {
+      knowMoreButton.style.pointerEvents = 'auto';
+    }
+  });
+
+  const cancelButton = document.createElement('button');
+  cancelButton.textContent = 'Cancel';
+  cancelButton.style.border = '1px solid #bbb';
+  cancelButton.style.background = '#fff';
+  cancelButton.style.padding = '6px 10px';
+  cancelButton.style.borderRadius = '6px';
+  cancelButton.style.cursor = 'pointer';
+  cancelButton.addEventListener('click', () => {
+    teardownGeminiInterceptPopup();
+  });
+
+  const continueButton = document.createElement('button');
+  continueButton.textContent = 'Continue';
+  continueButton.style.border = '1px solid #000';
+  continueButton.style.background = '#000';
+  continueButton.style.color = '#fff';
+  continueButton.style.padding = '6px 10px';
+  continueButton.style.borderRadius = '6px';
+  continueButton.style.cursor = 'pointer';
+  continueButton.addEventListener('click', () => {
+    teardownGeminiInterceptPopup();
+    onContinue();
+  });
+
+  const rightActions = document.createElement('div');
+  rightActions.style.display = 'flex';
+  rightActions.style.gap = '8px';
+  rightActions.appendChild(cancelButton);
+  rightActions.appendChild(continueButton);
+
+  actions.appendChild(knowMoreButton);
+  actions.appendChild(rightActions);
+  popup.appendChild(title);
+  popup.appendChild(closeButton);
+  popup.appendChild(contentContainer);
+  popup.appendChild(actions);
+  document.body.appendChild(popup);
+}
+
+function continueGeminiSend() {
+  const submitButton = getGeminiSubmitButton();
+  if (!submitButton) {
+    return;
+  }
+  allowNextGeminiSend = true;
+  submitButton.click();
+}
+
+function runGeminiSendInterception(triggerElement) {
+  if (isGeminiInterceptionRunning) {
+    return;
+  }
+
+  const targetElement = getCurrentEmailElement();
+  if (!targetElement) {
+    continueGeminiSend();
+    return;
+  }
+
+  isGeminiInterceptionRunning = true;
+  annotateSensitiveInfo(targetElement)
+    .then((data) => {
+      if (data?.sensitive_info?.length > 0) {
+        showGeminiInterceptPopup(triggerElement, data.sensitive_info, continueGeminiSend);
+      } else {
+        continueGeminiSend();
+      }
+    })
+    .catch(() => {
+      continueGeminiSend();
+    })
+    .finally(() => {
+      isGeminiInterceptionRunning = false;
+    });
+}
+
+function handleGeminiSubmitClick(event) {
+  const submitButton = event.target?.closest?.(GEMINI_SUBMIT_SELECTOR);
+  if (!submitButton) {
+    return;
+  }
+
+  if (allowNextGeminiSend) {
+    allowNextGeminiSend = false;
+    return;
+  }
+
+  const geminiInputElement = getGeminiInputElement();
+  const prompt = geminiInputElement?.textContent?.trim();
+  if (!prompt) {
+    return;
+  }
+
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  runGeminiSendInterception(submitButton);
+}
+
+function handleGeminiInputEnterKey(event) {
+  const inputElement = event.target?.closest?.(GEMINI_INPUT_SELECTOR);
+  if (!inputElement) {
+    return;
+  }
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing) {
+    return;
+  }
+
+  const prompt = inputElement.textContent?.trim();
+  if (!prompt) {
+    return;
+  }
+
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  runGeminiSendInterception(inputElement);
+}
+
 /**
  * Annotates sensitive information in the target element by fetching context data from a server.
  * @param {Element} targetElement - The DOM element containing the text to be checked.
@@ -101,21 +477,7 @@ function annotateSensitiveInfo(targetElement) {
   });
 }
 
-/**
- * Handles the click event and checks if the target element is available, then replaces the jsname element.
- * @param {Event} event - The click event.
- */
-function handleClick(event) {
-  const targetElement = document.querySelector('.a3s.aiL');
-
-  if (targetElement) {
-    setTimeout(() => {
-      replaceJsnameElement();
-    }, 100);
-  } else {
-    console.log('Target element not found');
-  }
-}
+function handleClick(event) {}
 
 /**
  * Highlights sensitive information within a DOM element by wrapping it with a span element.
@@ -125,6 +487,7 @@ function handleClick(event) {
  * @param {Array} sensitiveInfo - An array of sensitive information objects.
  */
 function highlightSensitiveInfo(element, sensitiveInfo) {
+  const normalizeEntityLabel = (value) => String(value || '').trim().toLowerCase().replace(/[\s_-]+/g, '');
   let innerHTML = element.innerHTML;
 
   sensitiveInfo.forEach(info => {
@@ -155,11 +518,13 @@ function highlightSensitiveInfo(element, sensitiveInfo) {
       const entityTypeClass = classes.find(cls => cls.startsWith('entity-'));
       if (entityTypeClass) {
         const entityType = entityTypeClass.replace('entity-', '');
+        const normalizedEntityType = normalizeEntityLabel(entityType);
 
         // Find the corresponding tab by matching its text content with the entity type
         const tabs = document.querySelectorAll('.tab');
         tabs.forEach(tab => {
-          if (tab.textContent.trim() === entityType) {
+          const normalizedTabText = normalizeEntityLabel(tab.textContent);
+          if (normalizedTabText === normalizedEntityType) {
             tab.click(); // Trigger the tab click event if the text matches the entity type
           }
         });
@@ -272,32 +637,14 @@ function replaceJsnameElement() {
   }
 }
 
-/**
- * Observes changes in the DOM and attaches event listeners to newly added "Ask Gemini" buttons.
- */
-function observeDOMChanges() {
-  const observer = new MutationObserver((mutations) => {
-    mutations.forEach((mutation) => {
-      mutation.addedNodes.forEach((node) => {
-        if (node.nodeType === 1) {
-          if (node.tagName === "BUTTON" && node.getAttribute("aria-label") === "Ask Gemini") {
-            node.addEventListener("click", handleClick);
-          }
-        }
-      });
-    });
-  });
-  observer.observe(document.body, { childList: true, subtree: true });
-}
+function observeDOMChanges() {}
 
 /**
  * Initializes the script by adding event listeners to "Ask Gemini" buttons and observing DOM changes.
  */
 window.addEventListener('load', () => {
-  document.querySelectorAll('button[aria-label="Ask Gemini"]').forEach(button => {
-    button.addEventListener("click", handleClick);
-  });
-  observeDOMChanges();
+  document.addEventListener('click', handleGeminiSubmitClick, true);
+  document.addEventListener('keydown', handleGeminiInputEnterKey, true);
 });
 
 const highlightMatch = (stringA, stringB) => {
