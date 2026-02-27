@@ -1,6 +1,7 @@
 // 全局变量来存储当前的高亮颜色
 let currentHighlightColor = 'yellow';
 let globalSensitiveData;
+const GEMINI_INPUT_SELECTOR = 'div[jsname="ZeIRi"][contenteditable="true"]';
 
 const invokeClearApi = (endpoint, payload) => {
   return new Promise((resolve, reject) => {
@@ -20,6 +21,60 @@ const invokeClearApi = (endpoint, payload) => {
     );
   });
 };
+
+function getGeminiInputElement() {
+  return document.querySelector(GEMINI_INPUT_SELECTOR);
+}
+
+function setGeminiInputValue(inputElement, value) {
+  if (!inputElement) {
+    return;
+  }
+  inputElement.focus();
+  inputElement.textContent = value;
+  try {
+    inputElement.dispatchEvent(new InputEvent('input', { bubbles: true, data: value, inputType: 'insertText' }));
+  } catch (error) {
+    inputElement.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+}
+
+function triggerGeminiSend(inputElement) {
+  if (!inputElement) {
+    return;
+  }
+  inputElement.focus();
+  const keyboardOptions = {
+    key: 'Enter',
+    code: 'Enter',
+    keyCode: 13,
+    which: 13,
+    bubbles: true,
+  };
+  inputElement.dispatchEvent(new KeyboardEvent('keydown', keyboardOptions));
+  inputElement.dispatchEvent(new KeyboardEvent('keyup', keyboardOptions));
+}
+
+function hideGeminiInput(inputElement) {
+  if (!inputElement) {
+    return;
+  }
+  if (typeof inputElement.dataset.clearOriginalDisplay === 'undefined') {
+    inputElement.dataset.clearOriginalDisplay = inputElement.style.display || '';
+  }
+  inputElement.style.display = 'none';
+}
+
+function showGeminiInput(inputElement) {
+  if (!inputElement) {
+    return;
+  }
+  if (typeof inputElement.dataset.clearOriginalDisplay !== 'undefined') {
+    inputElement.style.display = inputElement.dataset.clearOriginalDisplay;
+  } else {
+    inputElement.style.display = '';
+  }
+}
 
 /**
  * Annotates sensitive information in the target element by fetching context data from a server.
@@ -148,6 +203,16 @@ function removeHighlight(element, sensitiveInfo) {
  * @param {Element} jsnameElement - The DOM element to place the input field next to.
  */
 function addMyInput(jsnameElement) {
+  const existingInput = document.getElementById('myInputField');
+  if (existingInput) {
+    const wrapper = existingInput.closest('.input-wrapper');
+    if (wrapper) {
+      wrapper.style.display = 'block';
+    }
+    existingInput.style.display = 'block';
+    return;
+  }
+
   const inputField = document.createElement('input');
   inputField.id = "myInputField";
   inputField.type = 'text';
@@ -176,9 +241,12 @@ function addMyInput(jsnameElement) {
   inputField.addEventListener('keypress', function(event) {
     if (event.key === 'Enter') {
       event.preventDefault();
-      const jsnameElement = document.querySelector('[jsname="JMIhHc"]');
-      jsnameElement.innerText = inputField.value;
-      jsnameElement.style.display = 'block';
+      const geminiInputElement = getGeminiInputElement();
+      if (geminiInputElement) {
+        showGeminiInput(geminiInputElement);
+        setGeminiInputValue(geminiInputElement, inputField.value);
+        hideGeminiInput(geminiInputElement);
+      }
       const targetElement = document.querySelector('.a3s.aiL');
       if (targetElement) {
         annotateSensitiveInfo(targetElement).then(data => {
@@ -197,10 +265,10 @@ function addMyInput(jsnameElement) {
  * Replaces the jsname element by hiding it and adding a custom input field.
  */
 function replaceJsnameElement() {
-  const jsnameElement = document.querySelector('[jsname="JMIhHc"]');
-  if (jsnameElement) {
-    jsnameElement.style.display = 'none';
-    addMyInput(jsnameElement);
+  const geminiInputElement = getGeminiInputElement();
+  if (geminiInputElement) {
+    hideGeminiInput(geminiInputElement);
+    addMyInput(geminiInputElement);
   }
 }
 
@@ -347,68 +415,37 @@ function showPopup(inputField, sensitiveInfo) {
   knowMoreButton.addEventListener('click', async () => {
     loader.style.display = 'block';
     await fetchSensitiveInfo(sensitiveInfo);
-    const jsnameElement = document.querySelector('[jsname="JMIhHc"]');
-    if (jsnameElement) {
-      jsnameElement.style.display = 'none';
+    const geminiInputElement = getGeminiInputElement();
+    if (geminiInputElement) {
+      hideGeminiInput(geminiInputElement);
     }
   });
 
   sendOutButton.addEventListener('click', async () => {
-      let jsnameElement = document.querySelector('[jsname="JMIhHc"]');
+      const geminiInputElement = getGeminiInputElement();
       let sgtBox = document.getElementById("sgtBox");
       sgtBox.style.display = 'none';
       inputField.style.display = 'none';
 
-      if (jsnameElement) {
-          jsnameElement.style.display = 'block';
+      if (geminiInputElement) {
+          showGeminiInput(geminiInputElement);
+          setGeminiInputValue(geminiInputElement, inputField.value);
+          resizeWindowTemporarily();
+          triggerGeminiSend(geminiInputElement);
 
-          let dispatched = false; // Flag to ensure dispatch happens only once
+          if (popup){
+            document.body.removeChild(popup);
+          }
+          const targetElement = document.querySelector('.a3s.aiL');
+          if (targetElement && globalSensitiveData?.sensitive_info) {
+            removeHighlight(targetElement, globalSensitiveData.sensitive_info);
+          }
 
-          const observer = new MutationObserver((mutations) => {
-              mutations.forEach((mutation) => {
-                  if (mutation.type === 'childList' || (mutation.type === 'attributes' && mutation.attributeName === 'style')) {
-                      if (jsnameElement.style.display === 'block' && jsnameElement.firstElementChild && !dispatched) {
-                          console.log(inputField.value);
-                          jsnameElement.firstElementChild.textContent = inputField.value;
-                          resizeWindowTemporarily();
-
-                          // Simulate a click on the jsnameElement
-                          jsnameElement.click();
-
-                          // Simulate pressing the Enter key
-                          const enterEvent = new KeyboardEvent('keydown', {
-                              key: 'Enter',
-                              keyCode: 13,
-                              which: 13,
-                              bubbles: true
-                          });
-                          jsnameElement.dispatchEvent(enterEvent);
-
-                          dispatched = true; // Set the flag to true to prevent further dispatches
-                          
-                          if (popup){
-                            document.body.removeChild(popup);
-                          }
-                          const targetElement = document.querySelector('.a3s.aiL');
-                          removeHighlight(targetElement, globalSensitiveData.sensitive_info);
-
-                          setTimeout(() => {
-                              replaceJsnameElement();
-                          }, 100);
-                     }
-                  }
-              });
-              observer.disconnect(); // Stop observing after the operation is done
-          });
-
-          // Observe changes in attributes and child nodes
-          observer.observe(jsnameElement, {
-              attributes: true,
-              childList: true,
-              subtree: true
-          });
+          setTimeout(() => {
+              replaceJsnameElement();
+          }, 100);
       } else {
-          console.error('Element with jsname="JMIhHc" not found.');
+          console.error('Element with jsname="ZeIRi" not found.');
       }
   });
 
