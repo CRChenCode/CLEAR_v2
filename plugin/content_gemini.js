@@ -26,6 +26,118 @@ const invokeClearApi = (endpoint, payload) => {
   });
 };
 
+const GEMINI_DEFAULT_KNOW_MORE_CONFIG = {
+  label: "ID",
+  useCase: "security, abuse prevention, and legal compliance",
+  riskA: "identity theft impact",
+  riskB: "high-sensitivity disclosure",
+  policyFocus: "identity and compliance processing",
+};
+let geminiKnowMoreConfigCache = null;
+
+async function loadGeminiKnowMoreConfig() {
+  if (geminiKnowMoreConfigCache) {
+    return geminiKnowMoreConfigCache;
+  }
+  try {
+    const response = await fetch(chrome.runtime.getURL("data/know_more_gemini.json"));
+    if (!response.ok) {
+      throw new Error(`Failed to load Gemini preset JSON: ${response.status}`);
+    }
+    const parsed = await response.json();
+    geminiKnowMoreConfigCache = parsed && typeof parsed === "object" ? parsed : {};
+  } catch (error) {
+    console.warn("Failed to load Gemini preset config JSON, using defaults:", error);
+    geminiKnowMoreConfigCache = {};
+  }
+  return geminiKnowMoreConfigCache;
+}
+
+function normalizeGeminiKnowMoreType(value) {
+  const normalized = String(value || "")
+    .trim()
+    .toUpperCase()
+    .replace(/-/g, "_")
+    .replace(/\s+/g, "_");
+  return normalized || "ID";
+}
+
+function countGeminiEntityTypes(sensitiveInfoList) {
+  const counts = {};
+  (Array.isArray(sensitiveInfoList) ? sensitiveInfoList : []).forEach((item) => {
+    const key = normalizeGeminiKnowMoreType(item?.entity_type || item);
+    counts[key] = (counts[key] || 0) + 1;
+  });
+  return counts;
+}
+
+async function getGeminiPresetKnowMoreData(entityType, policyMatchCount = 1) {
+  const allConfigs = await loadGeminiKnowMoreConfig();
+  const normalizedType = normalizeGeminiKnowMoreType(entityType);
+  const config = allConfigs[normalizedType] || allConfigs.ID || GEMINI_DEFAULT_KNOW_MORE_CONFIG;
+  const label = String(config?.label || normalizedType || "ID");
+  const customFacts = Array.isArray(config?.facts) ? config.facts : [];
+  const customRisks = Array.isArray(config?.risks) ? config.risks : [];
+
+  const facts = customFacts.length > 0
+    ? customFacts.map((item) => ({
+      fact: String(item?.fact || "").trim(),
+      accessor: String(item?.accessor || "Unknown").trim() || "Unknown",
+      reason: String(item?.reason || "Not specified").trim() || "Not specified",
+      fact_match: String(item?.fact_match || label).trim() || label,
+    })).filter((item) => item.fact)
+    : [
+      {
+        fact: `Google may process ${label} for ${config.useCase}.`,
+        accessor: "Google",
+        reason: `Needed for ${config.useCase}.`,
+        fact_match: label,
+      },
+      {
+        fact: `Google may allow authorized reviewers or service providers to access ${label} for quality and safety operations.`,
+        accessor: "Google reviewers / service providers",
+        reason: "Support quality review, security monitoring, and infrastructure operations.",
+        fact_match: label,
+      },
+      {
+        fact: `Google policy statements indicate ${config.policyFocus} may appear in retained operational data for reliability, abuse prevention, and service improvement.`,
+        accessor: "Google operational systems",
+        reason: "Operational records are used for reliability engineering, security investigation, and product iteration.",
+        fact_match: label,
+      },
+    ];
+
+  const risks = customRisks.length > 0
+    ? customRisks.map((item) => ({
+      risk: String(item?.risk || "").trim(),
+      risk_type: String(item?.risk_type || "Disclosure").trim() || "Disclosure",
+      explanation: String(item?.explanation || "Not specified").trim() || "Not specified",
+    })).filter((item) => item.risk)
+    : [
+      {
+        risk: `${label} can increase ${config.riskA} when linked with conversation and usage context.`,
+        risk_type: "Disclosure",
+        explanation: `Policy basis: data may be used for service operation and shared with reviewers/providers where applicable. Knowledge basis: disclosure and aggregation risks grow with broader access paths.`,
+      },
+      {
+        risk: `${label} can enable ${config.riskB} under retention and product-improvement reuse flows.`,
+        risk_type: "Secondary use",
+        explanation: `Policy basis: data can support quality improvement and system operations. Knowledge basis: secondary use can extend exposure duration and weaken purpose limitation.`,
+      },
+      {
+        risk: `${label} can increase downstream inference risk when operational logs, account context, and reviewer-access paths are combined.`,
+        risk_type: "Aggregation",
+        explanation: "Policy basis: data may move through quality, safety, and infrastructure processes. Knowledge basis: aggregation risk rises when multiple identifiers are correlated across systems.",
+      },
+    ];
+
+  return {
+    policy_match_count: Math.max(1, Number(policyMatchCount) || 1),
+    facts,
+    risks,
+  };
+}
+
 function getGeminiInputElement() {
   return document.querySelector(GEMINI_INPUT_SELECTOR);
 }
@@ -108,10 +220,10 @@ function teardownGeminiInterceptPopup() {
 }
 
 async function fetchGeminiKnowMoreData(sensitiveInfo) {
-  const entityTypes = [...new Set((sensitiveInfo || []).map((item) => item.entity_type).filter(Boolean))];
-  const fetchPromises = entityTypes.map(async (entityType) => {
-    const data = await invokeClearApi("checkSensitive", { sensitive: entityType, policy: "gemini" });
-    return { entityType, data };
+  const entityTypeCounts = countGeminiEntityTypes(sensitiveInfo);
+  const fetchPromises = Object.keys(entityTypeCounts).map(async (entityType) => {
+    const data = await getGeminiPresetKnowMoreData(entityType, entityTypeCounts[entityType]);
+    return { entityType, count: entityTypeCounts[entityType], data };
   });
   return Promise.all(fetchPromises);
 }
@@ -797,11 +909,18 @@ function showPopup(inputField, sensitiveInfo) {
   });
 
 
-  const fetchSensitiveInfo = async (uniqueEntityTypes) => {
+  const fetchSensitiveInfo = async (rawSensitiveInfo) => {
     let sensitiveData = [];
-    const fetchPromises = uniqueEntityTypes.map(async sensitive => {
-      const data = await invokeClearApi("checkSensitive", { sensitive: sensitive.entity_type, policy: "gemini" });
-      return { sensitive, data };
+    const entityTypeCounts = countGeminiEntityTypes(rawSensitiveInfo);
+    const fetchPromises = Object.keys(entityTypeCounts).map(async (entityType) => {
+      const data = await getGeminiPresetKnowMoreData(entityType, entityTypeCounts[entityType]);
+      return {
+        sensitive: {
+          entity_type: entityType,
+          count: entityTypeCounts[entityType],
+        },
+        data,
+      };
     });
   
     const results = await Promise.all(fetchPromises);

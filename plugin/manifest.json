@@ -38,5 +38,16 @@
         "content_gemini.js"
       ]
     }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "data/know_more_gpt.json",
+        "data/know_more_gemini.json"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
   ]
 }

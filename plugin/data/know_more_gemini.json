@@ -1,0 +1,530 @@
+{
+  "ADDRESS": {
+    "label": "Address",
+    "useCase": "workspace feature delivery and account safety",
+    "riskA": "location exposure",
+    "riskB": "movement pattern inference",
+    "policyFocus": "location and delivery metadata handling",
+    "facts": [
+      {
+        "accessor": "Google",
+        "reason": "Operate Gemini/Gmail features and maintain account security.",
+        "fact": "Google may process Address information included in prompts, messages, and account activity to provide and protect services.",
+        "fact_match": "Address"
+      },
+      {
+        "accessor": "Google service providers",
+        "reason": "Run infrastructure, logging, and reliability workflows under contractual controls.",
+        "fact": "Address-related content can be handled by service providers supporting storage, networking, and platform operations.",
+        "fact_match": "Address"
+      },
+      {
+        "accessor": "Law enforcement or regulators",
+        "reason": "Comply with legal process and jurisdictional requirements.",
+        "fact": "Address-linked records may be disclosed where required by legal obligations.",
+        "fact_match": "Address"
+      }
+    ],
+    "risks": [
+      {
+        "risk_type": "Disclosure",
+        "risk": "Address data can expose personal location and increase offline safety risk.",
+        "explanation": "Policy basis: service operation, provider processing, and legal disclosures may occur. Knowledge basis: location attributes are directly identifying and high-impact if exposed."
+      },
+      {
+        "risk_type": "Surveillance",
+        "risk": "Repeated address or location references can support monitoring of user movement patterns.",
+        "explanation": "Policy basis: operational systems may retain interaction context. Knowledge basis: recurring location signals enable temporal tracking."
+      },
+      {
+        "risk_type": "Aggregation",
+        "risk": "Address combined with account and usage data can reconstruct detailed personal profiles.",
+        "explanation": "Policy basis: multiple data categories may be processed for service improvement and security. Knowledge basis: cross-signal aggregation increases identifiability."
+      }
+    ]
+  },
+  "EMAIL": {
+    "label": "Email",
+    "useCase": "conversation continuity and product quality operations",
+    "riskA": "targeted phishing",
+    "riskB": "cross-service identity linking",
+    "policyFocus": "conversation and account metadata processing",
+    "facts": [
+      {
+        "accessor": "Google",
+        "reason": "Provide account services, communication continuity, and security controls.",
+        "fact": "Google processes Email identifiers in Gemini/Gmail contexts for account authentication, service delivery, and user support.",
+        "fact_match": "Email"
+      },
+      {
+        "accessor": "Human reviewers (where applicable)",
+        "reason": "Improve model quality and evaluate system behavior.",
+        "fact": "Some conversation data that contains Email context may be reviewed by authorized personnel to improve product quality.",
+        "fact_match": "Email"
+      },
+      {
+        "accessor": "Workspace administrators",
+        "reason": "Manage organization accounts, permissions, and compliance settings.",
+        "fact": "In managed Workspace environments, account-level metadata linked to Email identity can be visible to administrators.",
+        "fact_match": "Email"
+      }
+    ],
+    "risks": [
+      {
+        "risk_type": "Disclosure",
+        "risk": "Email data can spread across operational, reviewer, and admin channels beyond user expectation.",
+        "explanation": "Policy basis: review and organizational access controls may apply. Knowledge basis: email is a stable identifier and high-value contact vector."
+      },
+      {
+        "risk_type": "Identification",
+        "risk": "Email makes user re-identification easier when combined with activity and profile metadata.",
+        "explanation": "Policy basis: account-linked data supports service and safety operations. Knowledge basis: persistent identifiers enable deterministic linkage."
+      },
+      {
+        "risk_type": "Secondary use",
+        "risk": "Email-linked interactions may contribute to product-improvement workflows over time.",
+        "explanation": "Policy basis: data can be used for quality and system improvement. Knowledge basis: reuse beyond initial task broadens access and purpose scope."
+      }
+    ]
+  },
+  "PHONE_NUMBER": {
+    "label": "Phone Number",
+    "useCase": "security verification and account recovery",
+    "riskA": "social engineering",
+    "riskB": "contact network inference",
+    "policyFocus": "recovery and authentication workflows",
+    "facts": [
+      {
+        "accessor": "Google",
+        "reason": "Verify identity and protect account access.",
+        "fact": "Google may process Phone Number data for authentication, account recovery, and abuse prevention.",
+        "fact_match": "Phone"
+      },
+      {
+        "accessor": "Security service providers",
+        "reason": "Support fraud detection and sign-in risk analysis.",
+        "fact": "Phone-related verification signals can be analyzed through security systems operated by authorized providers.",
+        "fact_match": "Phone"
+      },
+      {
+        "accessor": "Legal authorities",
+        "reason": "Satisfy legal requirements and formal requests.",
+        "fact": "Phone-linked account records may be disclosed under valid legal process.",
+        "fact_match": "Phone"
+      }
+    ],
+    "risks": [
+      {
+        "risk_type": "Disclosure",
+        "risk": "Phone numbers can be exposed across support, verification, or compliance workflows.",
+        "explanation": "Policy basis: phone data may pass through security and legal channels. Knowledge basis: phone identifiers are reusable and high-risk if leaked."
+      },
+      {
+        "risk_type": "Identification",
+        "risk": "Phone Number can strongly connect user identity across platforms.",
+        "explanation": "Policy basis: phone supports account integrity and recovery. Knowledge basis: telecom identifiers enable robust cross-system linkage."
+      },
+      {
+        "risk_type": "Insecurity",
+        "risk": "Compromised phone-linked recovery paths can lead to account takeover.",
+        "explanation": "Policy basis: recovery and authentication workflows rely on trusted channels. Knowledge basis: social-engineering attacks often target recovery mechanisms."
+      }
+    ]
+  },
+  "ID": {
+    "label": "ID",
+    "useCase": "security, abuse prevention, and legal compliance",
+    "riskA": "identity theft impact",
+    "riskB": "high-sensitivity disclosure",
+    "policyFocus": "identity and compliance processing",
+    "facts": [
+      {
+        "accessor": "Google trust and safety systems",
+        "reason": "Investigate abuse, enforce policies, and secure accounts.",
+        "fact": "ID information included in user interactions can be processed for safety, verification, and compliance workflows.",
+        "fact_match": "ID"
+      },
+      {
+        "accessor": "Verification and compliance providers",
+        "reason": "Perform regulated checks and fraud prevention operations.",
+        "fact": "ID fields may be handled by specialized providers operating under Google controls for verification purposes.",
+        "fact_match": "ID"
+      },
+      {
+        "accessor": "Authorities under legal process",
+        "reason": "Respond to formal legal demands.",
+        "fact": "ID-associated records may be disclosed when legally mandated.",
+        "fact_match": "ID"
+      }
+    ],
+    "risks": [
+      {
+        "risk_type": "Identification",
+        "risk": "ID data provides strong direct identification with limited reversibility.",
+        "explanation": "Policy basis: ID may enter verification and legal workflows. Knowledge basis: high-entropy identifiers create lasting linkage risk."
+      },
+      {
+        "risk_type": "Exposure",
+        "risk": "ID leakage can enable impersonation, fraud, and account compromise.",
+        "explanation": "Policy basis: data may be processed by internal and external systems. Knowledge basis: identity credentials remain exploitable for long periods."
+      },
+      {
+        "risk_type": "Secondary use",
+        "risk": "ID-linked records may be retained for future compliance or investigations beyond immediate use.",
+        "explanation": "Policy basis: operational and legal retention obligations may apply. Knowledge basis: longer retention extends misuse window."
+      }
+    ]
+  },
+  "ONLINE_IDENTITY": {
+    "label": "Online Identity",
+    "useCase": "service security, abuse monitoring, and diagnostics",
+    "riskA": "behavioral tracking",
+    "riskB": "persistent profile construction",
+    "policyFocus": "technical telemetry and identifier analysis",
+    "facts": [
+      {
+        "accessor": "Google",
+        "reason": "Operate services and maintain reliability/security.",
+        "fact": "Online identity signals such as IP/device/account telemetry may be processed for service operation and abuse mitigation.",
+        "fact_match": "identity"
+      },
+      {
+        "accessor": "Google service providers",
+        "reason": "Support logging, observability, and infrastructure operations.",
+        "fact": "Technical identifiers can be handled through provider-operated systems for diagnostics and stability.",
+        "fact_match": "identifier"
+      },
+      {
+        "accessor": "Workspace administrators",
+        "reason": "Manage security settings and enterprise governance.",
+        "fact": "In organization-managed environments, some identity-related metadata may be visible to administrators.",
+        "fact_match": "identity"
+      }
+    ],
+    "risks": [
+      {
+        "risk_type": "Surveillance",
+        "risk": "Persistent online identifiers can enable long-term behavioral tracking.",
+        "explanation": "Policy basis: telemetry supports safety and operations. Knowledge basis: repeated identifiers allow cross-session monitoring."
+      },
+      {
+        "risk_type": "Aggregation",
+        "risk": "Identity telemetry joined with content/timing signals can generate detailed profiles.",
+        "explanation": "Policy basis: service operation may involve multiple data dimensions. Knowledge basis: aggregation amplifies inference power."
+      },
+      {
+        "risk_type": "Insecurity",
+        "risk": "Compromise of online identity artifacts can be leveraged for account abuse.",
+        "explanation": "Policy basis: identifier data can traverse infrastructure components. Knowledge basis: attacker reuse of telemetry and tokens increases breach impact."
+      }
+    ]
+  },
+  "GEO_LOCATION": {
+    "label": "Geo Location",
+    "useCase": "regional operation and safety controls",
+    "riskA": "location routine exposure",
+    "riskB": "contextual re-identification",
+    "policyFocus": "regional controls and location-based safeguards",
+    "facts": [
+      {
+        "accessor": "Google",
+        "reason": "Apply regional policies, detect threats, and deliver localized service behavior.",
+        "fact": "Geo Location may be processed for regional compliance, safety controls, and service optimization.",
+        "fact_match": "Location"
+      },
+      {
+        "accessor": "Infrastructure and security providers",
+        "reason": "Detect abnormal traffic and support incident response.",
+        "fact": "Network-derived location signals can be used in anti-abuse and reliability systems.",
+        "fact_match": "Location"
+      },
+      {
+        "accessor": "Legal and regulatory bodies",
+        "reason": "Meet lawful obligations tied to jurisdiction.",
+        "fact": "Location-linked records may be disclosed under legal requirements.",
+        "fact_match": "Location"
+      }
+    ],
+    "risks": [
+      {
+        "risk_type": "Disclosure",
+        "risk": "Location data can reveal residence, travel routes, and sensitive places.",
+        "explanation": "Policy basis: location may be processed in operations and compliance. Knowledge basis: spatial data has strong re-identification potential."
+      },
+      {
+        "risk_type": "Surveillance",
+        "risk": "Repeated location-linked interactions can enable routine monitoring.",
+        "explanation": "Policy basis: service logs may retain recurring signals. Knowledge basis: temporal location trails reveal habitual behavior."
+      },
+      {
+        "risk_type": "Aggregation",
+        "risk": "Location plus account metadata can sharply increase identity certainty.",
+        "explanation": "Policy basis: multi-source processing may occur for safety and operation. Knowledge basis: location joins are highly identifying in practice."
+      }
+    ]
+  },
+  "AFFILIATION": {
+    "label": "Affiliation",
+    "useCase": "workspace organization features and permissions",
+    "riskA": "organizational profiling",
+    "riskB": "role sensitivity exposure",
+    "policyFocus": "workspace admin and organization controls",
+    "facts": [
+      {
+        "accessor": "Google",
+        "reason": "Deliver organization-scoped capabilities and account governance.",
+        "fact": "Affiliation attributes (organization, role, membership context) may be processed for Workspace features and controls.",
+        "fact_match": "Affiliation"
+      },
+      {
+        "accessor": "Workspace administrators",
+        "reason": "Manage users, permissions, and compliance requirements.",
+        "fact": "Organization admins may access metadata associated with affiliated user accounts in managed environments.",
+        "fact_match": "organization"
+      },
+      {
+        "accessor": "Google service providers",
+        "reason": "Support enterprise infrastructure and operational reliability.",
+        "fact": "Affiliation-linked account metadata may flow through provider-operated support systems.",
+        "fact_match": "Affiliation"
+      }
+    ],
+    "risks": [
+      {
+        "risk_type": "Disclosure",
+        "risk": "Affiliation can reveal workplace, institutional, or group membership information.",
+        "explanation": "Policy basis: admin and provider access may apply in managed contexts. Knowledge basis: affiliation reveals socially sensitive relationships."
+      },
+      {
+        "risk_type": "Exclusion",
+        "risk": "Organization-linked profiling can affect moderation scrutiny or access decisions.",
+        "explanation": "Policy basis: governance and policy enforcement can use metadata signals. Knowledge basis: group attributes may drive differential treatment."
+      },
+      {
+        "risk_type": "Aggregation",
+        "risk": "Affiliation combined with identity/activity metadata increases deanonymization risk.",
+        "explanation": "Policy basis: multi-field account and operations records can coexist. Knowledge basis: correlated enterprise attributes increase uniqueness."
+      }
+    ]
+  },
+  "DEMOGRAPHIC_ATTRIBUTE": {
+    "label": "Demographic Attribute",
+    "useCase": "service evaluation and model quality analysis",
+    "riskA": "group profiling",
+    "riskB": "biased inference expansion",
+    "policyFocus": "quality analysis and personalization signals",
+    "facts": [
+      {
+        "accessor": "Google",
+        "reason": "Evaluate service quality and maintain safe model behavior.",
+        "fact": "Demographic Attribute information present in user content may be processed in quality and safety workflows.",
+        "fact_match": "Demographic"
+      },
+      {
+        "accessor": "Authorized reviewers",
+        "reason": "Assess model outputs and improve policy enforcement quality.",
+        "fact": "Reviewer workflows can involve context that includes demographic attributes.",
+        "fact_match": "Attribute"
+      },
+      {
+        "accessor": "Service providers",
+        "reason": "Support analytics and operational tooling.",
+        "fact": "Demographic-linked content may traverse analytics and reliability systems used for product improvement.",
+        "fact_match": "Demographic"
+      }
+    ],
+    "risks": [
+      {
+        "risk_type": "Exclusion",
+        "risk": "Demographic signals can contribute to unfair segmentation or differential outcomes.",
+        "explanation": "Policy basis: quality and analytics workflows may process contextual user data. Knowledge basis: demographic profiling can reinforce existing bias."
+      },
+      {
+        "risk_type": "Distortion",
+        "risk": "Inferred demographic attributes can be inaccurate and lead to harmful assumptions.",
+        "explanation": "Policy basis: model evaluation may rely on contextual interpretation. Knowledge basis: imperfect inference can distort user representation."
+      },
+      {
+        "risk_type": "Aggregation",
+        "risk": "Demographic data combined with identity and behavior signals increases re-identification risk.",
+        "explanation": "Policy basis: multiple data types can be processed for operations and improvement. Knowledge basis: cross-attribute correlation raises uniqueness."
+      }
+    ]
+  },
+  "TIME": {
+    "label": "Time",
+    "useCase": "retention handling, logging, and service reliability",
+    "riskA": "routine reconstruction",
+    "riskB": "timeline correlation",
+    "policyFocus": "retention and operational logs",
+    "facts": [
+      {
+        "accessor": "Google",
+        "reason": "Maintain operational integrity, security audits, and incident response.",
+        "fact": "Time-related metadata (timestamps, session chronology, event timing) may be processed for reliability and safety.",
+        "fact_match": "Time"
+      },
+      {
+        "accessor": "Google service providers",
+        "reason": "Operate observability and logging infrastructure.",
+        "fact": "Timestamped records may be handled in provider-supported diagnostics and monitoring workflows.",
+        "fact_match": "time"
+      },
+      {
+        "accessor": "Compliance/legal teams",
+        "reason": "Apply retention policies and legal hold obligations.",
+        "fact": "Time-linked records can be retained according to policy settings and legal requirements.",
+        "fact_match": "retention"
+      }
+    ],
+    "risks": [
+      {
+        "risk_type": "Surveillance",
+        "risk": "Temporal metadata can reveal daily habits, active hours, and behavioral routines.",
+        "explanation": "Policy basis: logs and operational telemetry include event timing. Knowledge basis: temporal analytics can reconstruct routines with high precision."
+      },
+      {
+        "risk_type": "Aggregation",
+        "risk": "Time correlation across account, content, and location data increases profiling depth.",
+        "explanation": "Policy basis: service operation may involve multiple linked datasets. Knowledge basis: time joins are key enablers for cross-context linking."
+      },
+      {
+        "risk_type": "Secondary use",
+        "risk": "Retained timeline data can be reused for purposes beyond the original interaction.",
+        "explanation": "Policy basis: retention and improvement processes may continue after task completion. Knowledge basis: longer retention broadens potential access and analysis scope."
+      }
+    ]
+  },
+  "HEALTH_INFORMATION": {
+    "label": "Health Information",
+    "useCase": "safety handling and policy compliance",
+    "riskA": "condition disclosure",
+    "riskB": "heightened harm if accessed broadly",
+    "policyFocus": "sensitive policy enforcement workflows",
+    "facts": [
+      {
+        "accessor": "Google",
+        "reason": "Process user prompts and enforce safety/policy constraints.",
+        "fact": "Health Information in user conversations may be processed for service delivery, safety checks, and quality controls.",
+        "fact_match": "Health"
+      },
+      {
+        "accessor": "Authorized reviewers",
+        "reason": "Review edge cases and improve harmful-content handling quality.",
+        "fact": "Health-related context may appear in reviewer-accessible workflows where quality review is enabled.",
+        "fact_match": "health"
+      },
+      {
+        "accessor": "Service providers",
+        "reason": "Support secure storage and technical operation pipelines.",
+        "fact": "Health-bearing content may be processed in infrastructure systems run by contracted providers.",
+        "fact_match": "Health"
+      }
+    ],
+    "risks": [
+      {
+        "risk_type": "Exposure",
+        "risk": "Health information leakage can cause severe personal and socioeconomic harm.",
+        "explanation": "Policy basis: content may traverse internal/reviewer/provider workflows. Knowledge basis: medical context is high-sensitivity and hard to remediate post-exposure."
+      },
+      {
+        "risk_type": "Exclusion",
+        "risk": "Health inferences can contribute to unfair treatment, stigma, or reduced opportunities.",
+        "explanation": "Policy basis: contextual processing may occur in quality and safety systems. Knowledge basis: sensitive health attributes can drive discriminatory downstream effects."
+      },
+      {
+        "risk_type": "Insecurity",
+        "risk": "Health data increases breach impact due to high sensitivity and long retention consequences.",
+        "explanation": "Policy basis: operational processing can involve multiple systems. Knowledge basis: sensitive medical disclosures carry prolonged risk horizons."
+      }
+    ]
+  },
+  "FINANCIAL_INFORMATION": {
+    "label": "Financial Information",
+    "useCase": "security checks and fraud-risk management",
+    "riskA": "financial targeting",
+    "riskB": "high-value data aggregation",
+    "policyFocus": "payments and anti-abuse controls",
+    "facts": [
+      {
+        "accessor": "Google",
+        "reason": "Support account protection and payment-adjacent security controls.",
+        "fact": "Financial Information present in interactions may be processed to support security, abuse prevention, and service operations.",
+        "fact_match": "Financial"
+      },
+      {
+        "accessor": "Payment/fraud providers",
+        "reason": "Handle fraud scoring, transaction safety, and related controls.",
+        "fact": "Financial-adjacent signals may be processed by providers supporting anti-fraud and risk operations.",
+        "fact_match": "payment"
+      },
+      {
+        "accessor": "Legal/compliance authorities",
+        "reason": "Meet statutory or legally mandated disclosure obligations.",
+        "fact": "Financial-linked records may be retained or disclosed where law requires.",
+        "fact_match": "Financial"
+      }
+    ],
+    "risks": [
+      {
+        "risk_type": "Exposure",
+        "risk": "Financial data exposure can lead directly to fraud and economic loss.",
+        "explanation": "Policy basis: financial context may flow through fraud/compliance pathways. Knowledge basis: financial identifiers are high-value attack targets."
+      },
+      {
+        "risk_type": "Aggregation",
+        "risk": "Financial information linked with identity/contact data improves attacker precision.",
+        "explanation": "Policy basis: operational systems may correlate multiple account signals. Knowledge basis: combined datasets increase exploitability."
+      },
+      {
+        "risk_type": "Disclosure",
+        "risk": "Financial context may be shared through legal or operational channels beyond user intent.",
+        "explanation": "Policy basis: lawful disclosure and provider processing can apply. Knowledge basis: unauthorized visibility of financial context has disproportionate consequences."
+      }
+    ]
+  },
+  "EDUCATIONAL_RECORD": {
+    "label": "Educational Record",
+    "useCase": "product support and quality improvement analysis",
+    "riskA": "credential misuse",
+    "riskB": "long-term reputation effects",
+    "policyFocus": "education-related support context",
+    "facts": [
+      {
+        "accessor": "Google",
+        "reason": "Process user content and improve feature quality.",
+        "fact": "Educational Record information in prompts may be processed for service response generation and quality/safety operations.",
+        "fact_match": "Educational"
+      },
+      {
+        "accessor": "Authorized reviewers and quality teams",
+        "reason": "Evaluate model behavior and reduce harmful outputs.",
+        "fact": "Education-related context may be included in quality-review workflows where review is enabled.",
+        "fact_match": "Record"
+      },
+      {
+        "accessor": "Workspace administrators",
+        "reason": "Manage managed-account governance and policy enforcement.",
+        "fact": "In managed settings, metadata tied to educational context may be visible to admins with proper permissions.",
+        "fact_match": "Educational"
+      }
+    ],
+    "risks": [
+      {
+        "risk_type": "Disclosure",
+        "risk": "Educational records can reveal sensitive academic history and institutional associations.",
+        "explanation": "Policy basis: reviewer/admin/provider pathways may apply depending on settings. Knowledge basis: academic records can impact admissions, hiring, and reputation."
+      },
+      {
+        "risk_type": "Exclusion",
+        "risk": "Educational signals may influence ranking, filtering, or trust decisions in downstream systems.",
+        "explanation": "Policy basis: data may be processed for quality and governance operations. Knowledge basis: education-linked profiling can produce unequal outcomes."
+      },
+      {
+        "risk_type": "Secondary use",
+        "risk": "Educational context retained in logs/review pipelines may be reused beyond original purpose.",
+        "explanation": "Policy basis: retention and quality-improvement workflows can persist beyond immediate interaction. Knowledge basis: secondary reuse expands exposure and narrows user control."
+      }
+    ]
+  }
+}

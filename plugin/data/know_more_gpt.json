@@ -1,0 +1,530 @@
+{
+  "ADDRESS": {
+    "label": "Address",
+    "useCase": "service delivery and account verification",
+    "riskA": "physical profiling",
+    "riskB": "cross-context linkage",
+    "policyFocus": "location and contact handling",
+    "facts": [
+      {
+        "accessor": "OpenAI",
+        "reason": "Deliver service functionality and enforce account-level protections.",
+        "fact": "OpenAI may process Address-related information when users provide it in prompts, files, or account interactions to operate and secure services.",
+        "fact_match": "Address"
+      },
+      {
+        "accessor": "Vendors and service providers",
+        "reason": "Support hosting, infrastructure monitoring, logging, and abuse prevention operations.",
+        "fact": "Address data can be handled by contracted providers acting on OpenAI's behalf where infrastructure or support workflows require access.",
+        "fact_match": "Address"
+      },
+      {
+        "accessor": "Legal and compliance authorities",
+        "reason": "Respond to lawful requests, disputes, and mandatory compliance obligations.",
+        "fact": "If legally required, Address information in account records or content may be disclosed under legal process or compliance requirements.",
+        "fact_match": "Address"
+      }
+    ],
+    "risks": [
+      {
+        "risk_type": "Disclosure",
+        "risk": "Address data can expose home/work location and increase offline safety risk if mishandled.",
+        "explanation": "Policy basis: data may be processed and shared with providers or disclosed when legally required. Knowledge basis: location identifiers have high disclosure impact due to direct physical traceability."
+      },
+      {
+        "risk_type": "Aggregation",
+        "risk": "Address combined with account and activity signals can create detailed personal profiles.",
+        "explanation": "Policy basis: operational and service-improvement processing may involve multiple telemetry and account fields. Knowledge basis: aggregation risk increases as stable identifiers are linked across contexts."
+      },
+      {
+        "risk_type": "Insecurity",
+        "risk": "Stored Address data may become a high-impact target in security incidents.",
+        "explanation": "Policy basis: data may pass through infrastructure and vendor systems. Knowledge basis: centralized retention broadens attack surface and breach consequences."
+      }
+    ]
+  },
+  "EMAIL": {
+    "label": "Email",
+    "useCase": "account communication and security alerts",
+    "riskA": "targeted phishing",
+    "riskB": "identity linkage across services",
+    "policyFocus": "account communication metadata",
+    "facts": [
+      {
+        "accessor": "OpenAI",
+        "reason": "Authenticate accounts, send service notices, and support account recovery.",
+        "fact": "OpenAI processes Email data for account creation, authentication, and service communication.",
+        "fact_match": "Email"
+      },
+      {
+        "accessor": "Vendors and service providers",
+        "reason": "Provide transactional email, security tooling, and technical operations support.",
+        "fact": "Email identifiers may be processed by third-party providers supporting delivery, anti-abuse controls, or platform analytics.",
+        "fact_match": "Email"
+      },
+      {
+        "accessor": "Enterprise or business administrators",
+        "reason": "Administer organization-managed accounts and policy controls.",
+        "fact": "In organization-managed environments, account administrators may have visibility into account-level information linked to Email identities.",
+        "fact_match": "Email"
+      }
+    ],
+    "risks": [
+      {
+        "risk_type": "Disclosure",
+        "risk": "Email identifiers can be exposed across support, operations, and admin workflows.",
+        "explanation": "Policy basis: provider and organizational access paths may apply. Knowledge basis: disclosure risk increases when one identifier traverses multiple operational channels."
+      },
+      {
+        "risk_type": "Identification",
+        "risk": "Email enables straightforward re-identification when linked with other metadata.",
+        "explanation": "Policy basis: account and usage processing can associate identifiers with service activity. Knowledge basis: email is a strong persistent identifier across platforms."
+      },
+      {
+        "risk_type": "Secondary use",
+        "risk": "Email-linked interactions may contribute to broader model or product optimization workflows.",
+        "explanation": "Policy basis: data may be used to maintain and improve services depending on controls. Knowledge basis: secondary use expands purpose scope and reduces predictability for users."
+      }
+    ]
+  },
+  "PHONE_NUMBER": {
+    "label": "Phone Number",
+    "useCase": "account recovery and contact verification",
+    "riskA": "SIM-swap social engineering",
+    "riskB": "contact graph inference",
+    "policyFocus": "recovery and verification flows",
+    "facts": [
+      {
+        "accessor": "OpenAI",
+        "reason": "Support authentication, abuse prevention, and account integrity checks.",
+        "fact": "OpenAI may process Phone Number information where used for account verification and trust/safety protections.",
+        "fact_match": "Phone Number"
+      },
+      {
+        "accessor": "Security and fraud prevention providers",
+        "reason": "Detect suspicious sign-in behavior and reduce fraud risk.",
+        "fact": "Phone-based verification signals can be evaluated through anti-abuse and security tooling providers.",
+        "fact_match": "Phone"
+      },
+      {
+        "accessor": "Law enforcement or regulators",
+        "reason": "Comply with legally binding requests and investigations.",
+        "fact": "Phone-linked account records may be disclosed in response to lawful process.",
+        "fact_match": "Phone"
+      }
+    ],
+    "risks": [
+      {
+        "risk_type": "Disclosure",
+        "risk": "Phone data may leak through support, verification, or legal disclosure channels.",
+        "explanation": "Policy basis: third-party support and legal compliance pathways exist. Knowledge basis: contact identifiers are high-value and highly reusable once exposed."
+      },
+      {
+        "risk_type": "Identification",
+        "risk": "Phone Number can strongly bind user identity across different services.",
+        "explanation": "Policy basis: phone data can anchor account security and verification operations. Knowledge basis: stable telecom identifiers enable deterministic linkage."
+      },
+      {
+        "risk_type": "Insecurity",
+        "risk": "Compromised phone-linked accounts can lead to account takeover and follow-on abuse.",
+        "explanation": "Policy basis: phone may be tied to account recovery. Knowledge basis: recovery channels become attack vectors if controls fail or are socially engineered."
+      }
+    ]
+  },
+  "ID": {
+    "label": "ID",
+    "useCase": "identity validation and fraud prevention",
+    "riskA": "identity theft impact",
+    "riskB": "high-risk compliance disclosure",
+    "policyFocus": "fraud and compliance processing",
+    "facts": [
+      {
+        "accessor": "OpenAI trust and safety systems",
+        "reason": "Investigate abuse and enforce security controls.",
+        "fact": "ID-related information may be processed when users submit it in support, verification, or dispute contexts.",
+        "fact_match": "ID"
+      },
+      {
+        "accessor": "Specialized verification vendors",
+        "reason": "Perform identity checks where required by product or compliance workflows.",
+        "fact": "ID fields can be shared with service providers that support verification or anti-fraud operations.",
+        "fact_match": "ID"
+      },
+      {
+        "accessor": "Authorities under legal process",
+        "reason": "Comply with lawful obligations and formal investigations.",
+        "fact": "ID-bearing records may be produced when legal obligations require disclosure.",
+        "fact_match": "ID"
+      }
+    ],
+    "risks": [
+      {
+        "risk_type": "Identification",
+        "risk": "ID information enables direct user identification and irreversible linkage.",
+        "explanation": "Policy basis: ID may enter verification and compliance pathways. Knowledge basis: government-grade identifiers have near-unique identifying power."
+      },
+      {
+        "risk_type": "Exposure",
+        "risk": "If leaked, ID data can be reused for fraud, impersonation, or account compromise.",
+        "explanation": "Policy basis: data may be processed across internal and provider systems. Knowledge basis: high-sensitivity identifiers create long-lived harm after exposure."
+      },
+      {
+        "risk_type": "Secondary use",
+        "risk": "ID-linked records may be retained for future investigations beyond the original interaction.",
+        "explanation": "Policy basis: operational and legal retention can apply. Knowledge basis: secondary retention increases longitudinal surveillance and misuse risk."
+      }
+    ]
+  },
+  "ONLINE_IDENTITY": {
+    "label": "Online Identity",
+    "useCase": "service integrity and abuse prevention",
+    "riskA": "behavioral tracking",
+    "riskB": "persistent profile building",
+    "policyFocus": "technical identifiers and telemetry",
+    "facts": [
+      {
+        "accessor": "OpenAI",
+        "reason": "Operate platform security and service reliability systems.",
+        "fact": "Online identity signals such as IP, device, and account telemetry can be processed to maintain service functionality and safety.",
+        "fact_match": "identity"
+      },
+      {
+        "accessor": "Analytics and infrastructure providers",
+        "reason": "Monitor performance, detect abuse, and troubleshoot incidents.",
+        "fact": "Operational providers may process online identifiers under OpenAI instructions for monitoring and diagnostics.",
+        "fact_match": "identifier"
+      },
+      {
+        "accessor": "Enterprise administrators",
+        "reason": "Administer organization security posture and account governance.",
+        "fact": "Organization-managed environments can expose portions of identity metadata to authorized administrators.",
+        "fact_match": "identity"
+      }
+    ],
+    "risks": [
+      {
+        "risk_type": "Surveillance",
+        "risk": "Online identifiers can support detailed behavior tracking across sessions.",
+        "explanation": "Policy basis: telemetry is used for operation and safety. Knowledge basis: repeated technical identifiers enable session stitching and behavioral monitoring."
+      },
+      {
+        "risk_type": "Aggregation",
+        "risk": "Combining identity telemetry with content and timing data creates rich profiles.",
+        "explanation": "Policy basis: operational datasets may include multiple signal types. Knowledge basis: aggregation increases inference depth and re-identification probability."
+      },
+      {
+        "risk_type": "Insecurity",
+        "risk": "Online identity artifacts become attractive targets for credential and account attacks.",
+        "explanation": "Policy basis: data may move across infrastructure and vendor boundaries. Knowledge basis: compromise of identifier data enables broader account-level exploitation."
+      }
+    ]
+  },
+  "GEO_LOCATION": {
+    "label": "Geo Location",
+    "useCase": "regional service operation and security controls",
+    "riskA": "location pattern exposure",
+    "riskB": "movement inference over time",
+    "policyFocus": "regional operations and security",
+    "facts": [
+      {
+        "accessor": "OpenAI",
+        "reason": "Enable region-specific service controls and safety operations.",
+        "fact": "Geo Location data may be processed to support localization, policy compliance, and security monitoring.",
+        "fact_match": "Location"
+      },
+      {
+        "accessor": "Infrastructure and anti-abuse providers",
+        "reason": "Detect anomalous traffic and enforce platform protections.",
+        "fact": "Regional and network-derived location signals can be used by providers for reliability and threat detection workflows.",
+        "fact_match": "Location"
+      },
+      {
+        "accessor": "Regulatory or legal authorities",
+        "reason": "Meet jurisdictional obligations and legal requests.",
+        "fact": "Location-associated account data may be disclosed when required by law.",
+        "fact_match": "Location"
+      }
+    ],
+    "risks": [
+      {
+        "risk_type": "Disclosure",
+        "risk": "Geo Location may reveal sensitive routines such as home/work patterns.",
+        "explanation": "Policy basis: location may be processed for operations and security. Knowledge basis: even coarse location can expose private life patterns."
+      },
+      {
+        "risk_type": "Surveillance",
+        "risk": "Repeated location-linked interactions can enable persistent monitoring.",
+        "explanation": "Policy basis: ongoing operations can process recurring telemetry. Knowledge basis: repeated location signals create temporal tracking trails."
+      },
+      {
+        "risk_type": "Aggregation",
+        "risk": "Location plus account and content context can re-identify users at high confidence.",
+        "explanation": "Policy basis: multiple datasets may coexist in service operations. Knowledge basis: spatial-temporal joins are highly identifying."
+      }
+    ]
+  },
+  "AFFILIATION": {
+    "label": "Affiliation",
+    "useCase": "organization-scoped service features",
+    "riskA": "organizational profiling",
+    "riskB": "role-based sensitivity exposure",
+    "policyFocus": "enterprise/workspace data controls",
+    "facts": [
+      {
+        "accessor": "OpenAI",
+        "reason": "Provide enterprise and team account features.",
+        "fact": "Affiliation data such as employer, organization, or role can be processed to support workspace administration and account governance.",
+        "fact_match": "Affiliation"
+      },
+      {
+        "accessor": "Business account administrators",
+        "reason": "Manage users, permissions, and organizational controls.",
+        "fact": "In business contexts, administrators may access metadata associated with affiliated accounts.",
+        "fact_match": "organization"
+      },
+      {
+        "accessor": "Service providers",
+        "reason": "Operate enterprise infrastructure and support tooling.",
+        "fact": "Affiliation-linked account information may be processed through vendor-supported operations.",
+        "fact_match": "Affiliation"
+      }
+    ],
+    "risks": [
+      {
+        "risk_type": "Disclosure",
+        "risk": "Affiliation data can expose employment, institutional, or membership relationships.",
+        "explanation": "Policy basis: organizational and provider access may apply. Knowledge basis: affiliation signals can reveal sensitive social and professional ties."
+      },
+      {
+        "risk_type": "Exclusion",
+        "risk": "Organization-linked profiling can influence access, review intensity, or moderation outcomes.",
+        "explanation": "Policy basis: enterprise governance and policy enforcement can use account metadata. Knowledge basis: group labels may drive differential treatment."
+      },
+      {
+        "risk_type": "Aggregation",
+        "risk": "Affiliation combined with role, identity, and activity data increases deanonymization risk.",
+        "explanation": "Policy basis: multi-field operational records may coexist. Knowledge basis: cross-attribute correlation raises identifiability."
+      }
+    ]
+  },
+  "DEMOGRAPHIC_ATTRIBUTE": {
+    "label": "Demographic Attribute",
+    "useCase": "service personalization and analytics",
+    "riskA": "group-level profiling",
+    "riskB": "inference amplification",
+    "policyFocus": "analytics and personalization signals",
+    "facts": [
+      {
+        "accessor": "OpenAI",
+        "reason": "Improve product quality, safety evaluation, and user experience analysis.",
+        "fact": "Demographic Attribute information may be inferred or processed when present in user-provided content.",
+        "fact_match": "Demographic"
+      },
+      {
+        "accessor": "Model quality and evaluation teams",
+        "reason": "Assess fairness, robustness, and model behavior across user contexts.",
+        "fact": "Demographic context can be involved in quality and safety assessment workflows.",
+        "fact_match": "Attribute"
+      },
+      {
+        "accessor": "Service providers",
+        "reason": "Support analytics and platform operations under contractual controls.",
+        "fact": "Demographic-linked content may transit analytics and infrastructure systems as part of operations.",
+        "fact_match": "Demographic"
+      }
+    ],
+    "risks": [
+      {
+        "risk_type": "Exclusion",
+        "risk": "Demographic signals can contribute to unfair segmentation or differential treatment.",
+        "explanation": "Policy basis: analytics and model evaluation workflows process user context. Knowledge basis: demographic profiling can reinforce discriminatory outcomes."
+      },
+      {
+        "risk_type": "Aggregation",
+        "risk": "Demographic attributes combined with identity and behavior data raise re-identification risk.",
+        "explanation": "Policy basis: multiple data dimensions may be retained for operations and improvement. Knowledge basis: attribute linkage increases uniqueness."
+      },
+      {
+        "risk_type": "Distortion",
+        "risk": "Incomplete or inferred demographic data can produce inaccurate assumptions about users.",
+        "explanation": "Policy basis: systems may process context at scale. Knowledge basis: inferred demographics are error-prone and can distort decision pathways."
+      }
+    ]
+  },
+  "TIME": {
+    "label": "Time",
+    "useCase": "operational logging and retention management",
+    "riskA": "activity routine reconstruction",
+    "riskB": "timeline correlation with other data",
+    "policyFocus": "logging and retention windows",
+    "facts": [
+      {
+        "accessor": "OpenAI",
+        "reason": "Maintain auditability, reliability, and abuse investigation capability.",
+        "fact": "Time-related metadata (timestamps, session timing, event logs) may be processed for operational purposes.",
+        "fact_match": "Time"
+      },
+      {
+        "accessor": "Infrastructure operations providers",
+        "reason": "Operate logging, observability, and incident response systems.",
+        "fact": "Timestamped records can be handled by providers that support platform monitoring and diagnostics.",
+        "fact_match": "time"
+      },
+      {
+        "accessor": "Compliance and legal teams",
+        "reason": "Apply retention schedules and respond to legal obligations.",
+        "fact": "Time-linked records may be retained or disclosed according to legal and policy retention requirements.",
+        "fact_match": "retention"
+      }
+    ],
+    "risks": [
+      {
+        "risk_type": "Surveillance",
+        "risk": "Temporal metadata can reveal habits, routines, and behavioral rhythms.",
+        "explanation": "Policy basis: operational logs include timing fields. Knowledge basis: timeline analysis enables high-fidelity routine inference."
+      },
+      {
+        "risk_type": "Aggregation",
+        "risk": "Time signals can be correlated with content and identity data to rebuild user activity history.",
+        "explanation": "Policy basis: multiple operational datasets may coexist. Knowledge basis: temporal joins are powerful linkage mechanisms."
+      },
+      {
+        "risk_type": "Secondary use",
+        "risk": "Retention of timestamped events can enable uses beyond immediate service delivery.",
+        "explanation": "Policy basis: retention and improvement processes may apply. Knowledge basis: extended retention expands future analytical and access scope."
+      }
+    ]
+  },
+  "HEALTH_INFORMATION": {
+    "label": "Health Information",
+    "useCase": "safety handling and policy compliance",
+    "riskA": "sensitive condition exposure",
+    "riskB": "elevated harm from unauthorized access",
+    "policyFocus": "sensitive data compliance workflows",
+    "facts": [
+      {
+        "accessor": "OpenAI",
+        "reason": "Process user content and enforce sensitive-data related policies.",
+        "fact": "Health Information submitted in prompts or files may be processed within normal service and safety workflows.",
+        "fact_match": "Health"
+      },
+      {
+        "accessor": "Safety operations and review systems",
+        "reason": "Detect harmful content and evaluate policy compliance.",
+        "fact": "Sensitive health context can be accessed in safety-review or abuse-prevention pipelines.",
+        "fact_match": "health"
+      },
+      {
+        "accessor": "Authorized providers",
+        "reason": "Support secure storage, processing, and technical maintenance.",
+        "fact": "Health-related content may pass through service providers operating under OpenAI controls.",
+        "fact_match": "Health"
+      }
+    ],
+    "risks": [
+      {
+        "risk_type": "Exposure",
+        "risk": "Health data exposure can cause significant personal, social, or financial harm.",
+        "explanation": "Policy basis: content may traverse operational systems. Knowledge basis: health attributes are highly sensitive and difficult to remediate once leaked."
+      },
+      {
+        "risk_type": "Exclusion",
+        "risk": "Health-related signals can lead to unfair treatment or stigmatization if inferred or shared.",
+        "explanation": "Policy basis: data may be processed for safety and operations. Knowledge basis: health inferences can affect access, trust, and opportunities."
+      },
+      {
+        "risk_type": "Insecurity",
+        "risk": "Health information increases breach severity due to high sensitivity and long-term impact.",
+        "explanation": "Policy basis: provider and infrastructure processing paths exist. Knowledge basis: sensitive medical context amplifies incident harm over time."
+      }
+    ]
+  },
+  "FINANCIAL_INFORMATION": {
+    "label": "Financial Information",
+    "useCase": "fraud prevention and transaction-related support",
+    "riskA": "financial fraud targeting",
+    "riskB": "high-value data aggregation",
+    "policyFocus": "payments and anti-fraud checks",
+    "facts": [
+      {
+        "accessor": "OpenAI",
+        "reason": "Support billing operations, fraud prevention, and account integrity controls.",
+        "fact": "Financial Information included in account or conversation context may be processed for support and security operations.",
+        "fact_match": "Financial"
+      },
+      {
+        "accessor": "Payment and risk service providers",
+        "reason": "Handle transactions, settlement, and fraud detection.",
+        "fact": "Payment-adjacent data can be processed by specialized providers under contractual controls.",
+        "fact_match": "payment"
+      },
+      {
+        "accessor": "Compliance and legal authorities",
+        "reason": "Meet statutory reporting or legal disclosure obligations.",
+        "fact": "Financial records may be retained or disclosed where required by law or regulatory process.",
+        "fact_match": "Financial"
+      }
+    ],
+    "risks": [
+      {
+        "risk_type": "Exposure",
+        "risk": "Financial data leakage can directly enable fraud and monetary loss.",
+        "explanation": "Policy basis: financial context may be handled by providers and compliance systems. Knowledge basis: high-value financial identifiers are prime attack targets."
+      },
+      {
+        "risk_type": "Aggregation",
+        "risk": "Financial information linked with identity and contact data raises fraud precision.",
+        "explanation": "Policy basis: multiple account-related datasets can be processed operationally. Knowledge basis: multi-attribute bundles increase exploitability."
+      },
+      {
+        "risk_type": "Disclosure",
+        "risk": "Financial context may be disclosed through legal or operational pathways outside user intent.",
+        "explanation": "Policy basis: lawful disclosure and provider processing are possible. Knowledge basis: disclosure of financial context has disproportionate harm impact."
+      }
+    ]
+  },
+  "EDUCATIONAL_RECORD": {
+    "label": "Educational Record",
+    "useCase": "academic context support and analytics",
+    "riskA": "credential misuse",
+    "riskB": "long-term reputational impact",
+    "policyFocus": "education-related service support",
+    "facts": [
+      {
+        "accessor": "OpenAI",
+        "reason": "Process user-provided content and deliver requested outputs.",
+        "fact": "Educational Record details shared in prompts may be processed as part of service delivery and safety operations.",
+        "fact_match": "Educational"
+      },
+      {
+        "accessor": "Service providers",
+        "reason": "Support infrastructure, storage, and diagnostics workflows.",
+        "fact": "Education-related content can transit provider systems used for hosting and platform reliability.",
+        "fact_match": "Record"
+      },
+      {
+        "accessor": "Organization administrators",
+        "reason": "Manage organization-owned environments and account controls.",
+        "fact": "In managed accounts, metadata tied to educational context may be visible to authorized administrators.",
+        "fact_match": "Educational"
+      }
+    ],
+    "risks": [
+      {
+        "risk_type": "Disclosure",
+        "risk": "Educational records may reveal sensitive performance history or institutional affiliation.",
+        "explanation": "Policy basis: operational and admin access pathways may apply in managed settings. Knowledge basis: educational history can affect opportunities and reputation."
+      },
+      {
+        "risk_type": "Exclusion",
+        "risk": "Inferred academic signals can influence downstream evaluation or access decisions.",
+        "explanation": "Policy basis: data can be processed in analytics and operational contexts. Knowledge basis: educational attributes may drive unfair filtering or ranking."
+      },
+      {
+        "risk_type": "Secondary use",
+        "risk": "Educational context retained over time may be reused beyond the original user task.",
+        "explanation": "Policy basis: retention and service-improvement processing may apply depending on controls. Knowledge basis: expanded reuse weakens contextual integrity."
+      }
+    ]
+  }
+}

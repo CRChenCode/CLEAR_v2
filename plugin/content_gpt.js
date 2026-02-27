@@ -17,6 +17,118 @@ const invokeClearApi = (endpoint, payload) => {
   });
 };
 
+const GPT_DEFAULT_KNOW_MORE_CONFIG = {
+  label: "ID",
+  useCase: "identity validation and fraud prevention",
+  riskA: "identity theft impact",
+  riskB: "cross-context linkage",
+  policyFocus: "fraud and compliance processing",
+};
+let gptKnowMoreConfigCache = null;
+
+async function loadGptKnowMoreConfig() {
+  if (gptKnowMoreConfigCache) {
+    return gptKnowMoreConfigCache;
+  }
+  try {
+    const response = await fetch(chrome.runtime.getURL("data/know_more_gpt.json"));
+    if (!response.ok) {
+      throw new Error(`Failed to load GPT preset JSON: ${response.status}`);
+    }
+    const parsed = await response.json();
+    gptKnowMoreConfigCache = parsed && typeof parsed === "object" ? parsed : {};
+  } catch (error) {
+    console.warn("Failed to load GPT preset config JSON, using defaults:", error);
+    gptKnowMoreConfigCache = {};
+  }
+  return gptKnowMoreConfigCache;
+}
+
+function normalizeKnowMoreType(value) {
+  const normalized = String(value || "")
+    .trim()
+    .toUpperCase()
+    .replace(/-/g, "_")
+    .replace(/\s+/g, "_");
+  return normalized || "ID";
+}
+
+function countEntityTypes(sensitiveInfoList) {
+  const counts = {};
+  (Array.isArray(sensitiveInfoList) ? sensitiveInfoList : []).forEach((item) => {
+    const key = normalizeKnowMoreType(item?.entity_type || item);
+    counts[key] = (counts[key] || 0) + 1;
+  });
+  return counts;
+}
+
+async function getGptPresetKnowMoreData(entityType, policyMatchCount = 1) {
+  const allConfigs = await loadGptKnowMoreConfig();
+  const normalizedType = normalizeKnowMoreType(entityType);
+  const config = allConfigs[normalizedType] || allConfigs.ID || GPT_DEFAULT_KNOW_MORE_CONFIG;
+  const label = String(config?.label || normalizedType || "ID");
+  const customFacts = Array.isArray(config?.facts) ? config.facts : [];
+  const customRisks = Array.isArray(config?.risks) ? config.risks : [];
+
+  const facts = customFacts.length > 0
+    ? customFacts.map((item) => ({
+      fact: String(item?.fact || "").trim(),
+      accessor: String(item?.accessor || "Unknown").trim() || "Unknown",
+      reason: String(item?.reason || "Not specified").trim() || "Not specified",
+      fact_match: String(item?.fact_match || label).trim() || label,
+    })).filter((item) => item.fact)
+    : [
+      {
+        fact: `OpenAI may process ${label} for ${config.useCase}.`,
+        accessor: "OpenAI",
+        reason: `Needed for ${config.useCase}.`,
+        fact_match: label,
+      },
+      {
+        fact: `OpenAI may share ${label} with vendors and service providers that support infrastructure and analytics.`,
+        accessor: "Vendors and service providers",
+        reason: "Support operations such as hosting, analytics, and security.",
+        fact_match: label,
+      },
+      {
+        fact: `OpenAI policy language indicates ${config.policyFocus} can be retained in logs and operational records for safety, abuse prevention, and service reliability.`,
+        accessor: "OpenAI operations and safety systems",
+        reason: "Operational logs are used to investigate misuse, enforce policy, and maintain reliability.",
+        fact_match: label,
+      },
+    ];
+
+  const risks = customRisks.length > 0
+    ? customRisks.map((item) => ({
+      risk: String(item?.risk || "").trim(),
+      risk_type: String(item?.risk_type || "Disclosure").trim() || "Disclosure",
+      explanation: String(item?.explanation || "Not specified").trim() || "Not specified",
+    })).filter((item) => item.risk)
+    : [
+      {
+        risk: `${label} can increase ${config.riskA} when combined with usage and account context.`,
+        risk_type: "Disclosure",
+        explanation: `Policy basis: data may be processed and disclosed to service providers. Knowledge basis: aggregation and disclosure risks increase when data is reused across operational contexts.`,
+      },
+      {
+        risk: `${label} can enable ${config.riskB} if retained or reused beyond the immediate task.`,
+        risk_type: "Secondary use",
+        explanation: `Policy basis: data may be used for service improvement and operational purposes. Knowledge basis: secondary use can expand exposure surface and reduce user control.`,
+      },
+      {
+        risk: `${label} may increase breach impact because it can be linked with technical and account signals in shared operational environments.`,
+        risk_type: "Aggregation",
+        explanation: "Policy basis: information may flow through analytics, hosting, and security tooling. Knowledge basis: aggregation risk rises as more correlated identifiers are retained together.",
+      },
+    ];
+
+  return {
+    policy_match_count: Math.max(1, Number(policyMatchCount) || 1),
+    facts,
+    risks,
+  };
+}
+
 const style = document.createElement('style');
 style.innerHTML = `
   @keyframes spin {
@@ -141,7 +253,7 @@ const renderHighlightedText = (rawValue, sensitiveTexts = []) => {
     return highlightedString;
   }
 
-  const addButton = (suggestionBox, sensitiveInfo, positionAndSizeSuggestionBox, addCloseButton) => {
+  const addButton = (suggestionBox, sensitiveSummary, positionAndSizeSuggestionBox, addCloseButton) => {
 
     const sBoxDiv = document.getElementById('suggestionBox');
     let actionsDiv = document.getElementById('suggestionActions');
@@ -178,13 +290,11 @@ const renderHighlightedText = (rawValue, sensitiveTexts = []) => {
     loader.style.color = 'blue';
     actionsDiv.appendChild(loader);
 
-    const fetchSensitiveInfo = async (sensitiveInfo) => {
-      const fetchPromises = sensitiveInfo.map((sensitive) =>
-        invokeClearApi("checkSensitive", { sensitive, policy: "gpt" }).then((data) => ({
-          sensitive,
-          data,
-        })),
-      );
+    const fetchSensitiveInfo = async (sensitiveSummary) => {
+      const fetchPromises = sensitiveSummary.map(async (item) => ({
+          sensitive: item.entityType,
+          data: await getGptPresetKnowMoreData(item.entityType, item.count),
+        }));
     
       const results = await Promise.all(fetchPromises);
       results.forEach(result => {
@@ -199,7 +309,7 @@ const renderHighlightedText = (rawValue, sensitiveTexts = []) => {
       try {
         loader.style.display = 'block';
         sensitiveData = [];
-        fetchSensitiveInfo(sensitiveInfo);
+        await fetchSensitiveInfo(sensitiveSummary);
       } catch (error) {
         console.error('Error:', error);
       }
@@ -395,11 +505,16 @@ const renderHighlightedText = (rawValue, sensitiveTexts = []) => {
           try {
             const detection = await invokeClearApi("getContext", { context: currentValue });
             const sensitiveInfo = Array.isArray(detection?.sensitive_info) ? detection.sensitive_info : [];
-            const detectedSensitiveInfo = [...new Set(sensitiveInfo.map((item) => item.entity_type))];
+            const entityTypeCounts = countEntityTypes(sensitiveInfo);
+            const detectedSensitiveInfo = Object.keys(entityTypeCounts);
+            const sensitiveSummary = detectedSensitiveInfo.map((entityType) => ({
+              entityType,
+              count: entityTypeCounts[entityType],
+            }));
 
-            if (detectedSensitiveInfo.length > 0) {
+            if (sensitiveSummary.length > 0) {
               suggestionBox.innerHTML = `<div id="suggestionBox">You input sensitive information: <strong>${detectedSensitiveInfo.join(', ')}</strong></div>`;
-              addButton(suggestionBox, detectedSensitiveInfo, positionAndSizeSuggestionBox, addCloseButton);
+              addButton(suggestionBox, sensitiveSummary, positionAndSizeSuggestionBox, addCloseButton);
               suggestionBox.style.display = 'block';
             } else {
               suggestionBox.style.display = 'none';
