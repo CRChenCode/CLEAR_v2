@@ -1,0 +1,269 @@
+(() => {
+  const ENTITY_TYPE_ALIASES = {
+    PHONE: "PHONE_NUMBER",
+    TEL: "PHONE_NUMBER",
+    MOBILE: "PHONE_NUMBER",
+    E_MAIL: "EMAIL",
+    MAIL: "EMAIL",
+    URL: "ONLINE_IDENTITY",
+    USERNAME: "ONLINE_IDENTITY",
+    IP_ADDRESS: "ONLINE_IDENTITY",
+    IDENTIFIER: "ID",
+    PASSPORT: "ID",
+    SSN: "ID",
+  };
+
+  const ENTITY_PRIORITY = {
+    EMAIL: 100,
+    PHONE_NUMBER: 95,
+    ID: 92,
+    ADDRESS: 88,
+    ONLINE_IDENTITY: 84,
+    FINANCIAL_INFORMATION: 80,
+    HEALTH_INFORMATION: 76,
+    EDUCATIONAL_RECORD: 72,
+    AFFILIATION: 68,
+  };
+
+  const NOISE_PATTERNS = [
+    /\bunsubscribe\b/i,
+    /\bprivacy policy\b/i,
+    /\bterms of service\b/i,
+    /\bexample\.com\b/i,
+    /\btest@example\.com\b/i,
+  ];
+
+  const EMAIL_REGEX = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+  const US_PHONE_REGEX = /^(?:\+?1[-.\s]?)?(?:\(?\d{3}\)?[-.\s]?)\d{3}[-.\s]?\d{4}$/;
+  const INTERNATIONAL_PHONE_REGEX = /^\+\d{8,15}$/;
+  const URL_REGEX = /^https?:\/\/[^\s]+$/i;
+  const IPV4_REGEX = /^(?:(?:25[0-5]|2[0-4]\d|[01]?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d?\d)$/;
+  const HANDLE_REGEX = /^@[A-Za-z0-9_]{2,32}$/;
+  const PO_BOX_REGEX = /\bP[-.\s]*O[-.\s]*BOX[-.\s]*\d+\b/i;
+  const STREET_KEYWORD_REGEX = /\b(street|st|avenue|ave|road|rd|boulevard|blvd|drive|dr|lane|ln|court|ct|way|parkway|pkwy)\b/i;
+
+  function normalizeEntityType(value) {
+    const normalized = String(value || "")
+      .trim()
+      .toUpperCase()
+      .replace(/-/g, "_")
+      .replace(/\s+/g, "_");
+    return ENTITY_TYPE_ALIASES[normalized] || normalized || "ID";
+  }
+
+  function normalizeText(value) {
+    return String(value || "")
+      .normalize("NFKC")
+      .replace(/\u00A0/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function normalizeScore(value) {
+    const num = Number(value);
+    if (!Number.isFinite(num)) {
+      return 0.7;
+    }
+    return Math.max(0, Math.min(1, num));
+  }
+
+  function findSpans(source, needle) {
+    const spans = [];
+    if (!source || !needle) {
+      return spans;
+    }
+    const sourceLower = source.toLowerCase();
+    const needleLower = needle.toLowerCase();
+    let cursor = 0;
+    while (true) {
+      const index = sourceLower.indexOf(needleLower, cursor);
+      if (index === -1) {
+        break;
+      }
+      spans.push({ start: index, end: index + needle.length });
+      cursor = index + needle.length;
+    }
+    return spans;
+  }
+
+  function toCandidateList(rawList, context) {
+    const source = String(context || "");
+    const list = Array.isArray(rawList) ? rawList : [];
+    const candidates = [];
+
+    list.forEach((item) => {
+      if (!item || typeof item !== "object") {
+        return;
+      }
+      const rawText = normalizeText(item.text || item.value || item.span || "");
+      if (!rawText) {
+        return;
+      }
+      const entityType = normalizeEntityType(item.entity_type || item.type || item.label || "");
+      const score = normalizeScore(item.score ?? item.confidence);
+      const hasSpan = Number.isInteger(item.start) && Number.isInteger(item.end);
+
+      if (hasSpan && item.start >= 0 && item.end > item.start && item.end <= source.length) {
+        const spanText = source.slice(item.start, item.end);
+        candidates.push({
+          text: spanText,
+          entity_type: entityType,
+          start: item.start,
+          end: item.end,
+          score,
+        });
+        return;
+      }
+
+      findSpans(source, rawText).forEach((span) => {
+        candidates.push({
+          text: source.slice(span.start, span.end),
+          entity_type: entityType,
+          start: span.start,
+          end: span.end,
+          score,
+        });
+      });
+    });
+
+    return candidates;
+  }
+
+  function looksLikeNoise(text) {
+    return NOISE_PATTERNS.some((pattern) => pattern.test(text));
+  }
+
+  function isLikelyPhone(text) {
+    const value = String(text || "").trim();
+    const compact = value.replace(/[^\d+]/g, "");
+    if (US_PHONE_REGEX.test(value)) {
+      return true;
+    }
+    if (INTERNATIONAL_PHONE_REGEX.test(compact)) {
+      return true;
+    }
+    const digits = compact.replace(/\D/g, "");
+    return digits.length >= 10 && digits.length <= 15;
+  }
+
+  function isLikelyId(text) {
+    const value = String(text || "").trim();
+    if (!value) {
+      return false;
+    }
+    if (/^\d{3}-\d{2}-\d{4}$/.test(value)) {
+      return true;
+    }
+    if (/^[A-Z]{1,2}\d{6,9}$/i.test(value)) {
+      return true;
+    }
+    if (/^\d{8,18}$/.test(value.replace(/[^\d]/g, ""))) {
+      return true;
+    }
+    return /^[A-Za-z0-9][A-Za-z0-9-]{5,}$/.test(value);
+  }
+
+  function isLikelyAddress(text) {
+    const value = String(text || "").trim();
+    if (!value) {
+      return false;
+    }
+    if (PO_BOX_REGEX.test(value)) {
+      return true;
+    }
+    return /\d/.test(value) && STREET_KEYWORD_REGEX.test(value);
+  }
+
+  function isLikelyOnlineIdentity(text) {
+    const value = String(text || "").trim();
+    if (!value) {
+      return false;
+    }
+    return URL_REGEX.test(value) || IPV4_REGEX.test(value) || HANDLE_REGEX.test(value);
+  }
+
+  function passesRuleValidation(item) {
+    const text = normalizeText(item?.text);
+    if (!text || text.length < 2) {
+      return false;
+    }
+    if (looksLikeNoise(text)) {
+      return false;
+    }
+
+    switch (normalizeEntityType(item?.entity_type)) {
+      case "EMAIL":
+        return EMAIL_REGEX.test(text);
+      case "PHONE_NUMBER":
+        return isLikelyPhone(text);
+      case "ID":
+        return isLikelyId(text);
+      case "ADDRESS":
+        return isLikelyAddress(text);
+      case "ONLINE_IDENTITY":
+        return isLikelyOnlineIdentity(text);
+      default:
+        return text.length >= 3;
+    }
+  }
+
+  function dedupeCandidates(list) {
+    const seen = new Set();
+    return list.filter((item) => {
+      const key = `${item.entity_type}:${item.start}:${item.end}:${String(item.text || "").toLowerCase()}`;
+      if (seen.has(key)) {
+        return false;
+      }
+      seen.add(key);
+      return true;
+    });
+  }
+
+  function overlap(a, b) {
+    const start = Math.max(a.start, b.start);
+    const end = Math.min(a.end, b.end);
+    return Math.max(0, end - start);
+  }
+
+  function quality(item) {
+    const priority = ENTITY_PRIORITY[normalizeEntityType(item.entity_type)] || 60;
+    const score = normalizeScore(item.score);
+    return priority + score * 10 + Math.min(10, (item.end - item.start) / 8);
+  }
+
+  function resolveOverlaps(list) {
+    const accepted = [];
+    const sorted = [...list].sort((a, b) => quality(b) - quality(a));
+
+    sorted.forEach((item) => {
+      const hasConflict = accepted.some((selected) => overlap(item, selected) > 0);
+      if (!hasConflict) {
+        accepted.push(item);
+      }
+    });
+
+    return accepted.sort((a, b) => a.start - b.start || a.end - b.end);
+  }
+
+  function processDetections(context, rawSensitiveInfo) {
+    const source = String(context || "");
+    if (!source.trim()) {
+      return [];
+    }
+
+    const candidates = toCandidateList(rawSensitiveInfo, source);
+    const validated = candidates.filter(passesRuleValidation);
+    const deduped = dedupeCandidates(validated);
+    return resolveOverlaps(deduped).map((item) => ({
+      text: String(item.text || ""),
+      entity_type: normalizeEntityType(item.entity_type),
+      start: item.start,
+      end: item.end,
+      score: normalizeScore(item.score),
+    }));
+  }
+
+  window.CLEARDetectionPipeline = {
+    processDetections,
+  };
+})();

@@ -27,6 +27,7 @@
         "*://chatgpt.com/*"
       ],
       "js": [
+        "shared_detection_pipeline.js",
         "content_gpt.js"
       ]
     },
@@ -35,6 +36,7 @@
         "*://mail.google.com/*"
       ],
       "js": [
+        "shared_detection_pipeline.js",
         "content_gemini.js"
       ]
     }

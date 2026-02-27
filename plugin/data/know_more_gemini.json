@@ -27,19 +27,19 @@
     ],
     "risks": [
       {
-        "risk_type": "Disclosure",
-        "risk": "Address data can expose personal location and increase offline safety risk.",
-        "explanation": "Policy basis: service operation, provider processing, and legal disclosures may occur. Knowledge basis: location attributes are directly identifying and high-impact if exposed."
+        "risk_type": "Surveillance risk",
+        "risk": "Address can enable tracking and monitoring when combined with large-scale cloud data collection.",
+        "explanation": "This risk is caused by facial-recognition-style systems require large data collection. It can lead to widespread tracking without consent. For example, routine face scan collection in airports for recognition workflows.."
       },
       {
-        "risk_type": "Surveillance",
-        "risk": "Repeated address or location references can support monitoring of user movement patterns.",
-        "explanation": "Policy basis: operational systems may retain interaction context. Knowledge basis: recurring location signals enable temporal tracking."
+        "risk_type": "Extraction of personal attributes from text",
+        "risk": "Seemingly harmless Address context can be used to infer hidden personal attributes.",
+        "explanation": "This risk is caused by LLMs can miss social privacy norms. It can lead to adversaries infer sensitive traits from ordinary text. For example, location inference from text that mentions specific traffic maneuvers.."
       },
       {
-        "risk_type": "Aggregation",
-        "risk": "Address combined with account and usage data can reconstruct detailed personal profiles.",
-        "explanation": "Policy basis: multiple data categories may be processed for service improvement and security. Knowledge basis: cross-signal aggregation increases identifiability."
+        "risk_type": "Data breaches and sale of personal data",
+        "risk": "Cloud processing of Address increases breach and downstream misuse risk.",
+        "explanation": "This risk is caused by most LLM assistants operate in the cloud. It can lead to users lose control over chat logs. For example, broad cloud deployment of popular LLM-based assistants.."
       }
     ]
   },
@@ -71,19 +71,19 @@
     ],
     "risks": [
       {
-        "risk_type": "Disclosure",
-        "risk": "Email data can spread across operational, reviewer, and admin channels beyond user expectation.",
-        "explanation": "Policy basis: review and organizational access controls may apply. Knowledge basis: email is a stable identifier and high-value contact vector."
+        "risk_type": "Disclosure of personally identifiable information (PII)",
+        "risk": "Email disclosure in chat can expose both your own and other people's privacy.",
+        "explanation": "This risk is caused by users disclose their own and others' data in conversations. It can lead to interdependent privacy harm. For example, chat histories frequently contain multiple PII types.."
       },
       {
-        "risk_type": "Identification",
-        "risk": "Email makes user re-identification easier when combined with activity and profile metadata.",
-        "explanation": "Policy basis: account-linked data supports service and safety operations. Knowledge basis: persistent identifiers enable deterministic linkage."
+        "risk_type": "Memorization risks",
+        "risk": "Email may be memorized and later surfaced in unrelated prompts.",
+        "explanation": "This risk is caused by LLMs can memorize training details. It can lead to sensitive data leakage in outputs. For example, periodic model-training pipelines can include user data.."
       },
       {
-        "risk_type": "Secondary use",
-        "risk": "Email-linked interactions may contribute to product-improvement workflows over time.",
-        "explanation": "Policy basis: data can be used for quality and system improvement. Knowledge basis: reuse beyond initial task broadens access and purpose scope."
+        "risk_type": "Memorization and output of training data",
+        "risk": "Attack-style prompting can induce leakage of memorized Email snippets.",
+        "explanation": "This risk is caused by training on massive mixed data. It can lead to new leakage channels. For example, repeated prompting (e.g., looping words) can elicit verbatim training fragments.."
       }
     ]
   },
@@ -115,19 +115,19 @@
     ],
     "risks": [
       {
-        "risk_type": "Disclosure",
-        "risk": "Phone numbers can be exposed across support, verification, or compliance workflows.",
-        "explanation": "Policy basis: phone data may pass through security and legal channels. Knowledge basis: phone identifiers are reusable and high-risk if leaked."
+        "risk_type": "Disclosure of personally identifiable information (PII)",
+        "risk": "Phone Number in messages can directly expose contact identity and implicate others.",
+        "explanation": "This risk is caused by users share personal and third-party PII in chat. It can lead to interdependent privacy problems. For example, user chat logs include rich PII combinations.."
       },
       {
-        "risk_type": "Identification",
-        "risk": "Phone Number can strongly connect user identity across platforms.",
-        "explanation": "Policy basis: phone supports account integrity and recovery. Knowledge basis: telecom identifiers enable robust cross-system linkage."
+        "risk_type": "Memorization risks",
+        "risk": "The model may retain Phone Number patterns and leak them under adversarial prompts.",
+        "explanation": "This risk is caused by model memorization of training details. It can lead to sensitive response leakage. For example, continual data use for model updates can preserve PII traces.."
       },
       {
-        "risk_type": "Insecurity",
-        "risk": "Compromised phone-linked recovery paths can lead to account takeover.",
-        "explanation": "Policy basis: recovery and authentication workflows rely on trusted channels. Knowledge basis: social-engineering attacks often target recovery mechanisms."
+        "risk_type": "Data breaches and sale of personal data",
+        "risk": "Cloud-side storage of Phone Number creates breach and secondary-distribution risk.",
+        "explanation": "This risk is caused by cloud-operated LLM assistants. It can lead to reduced user control over conversation logs. For example, mainstream assistants are predominantly cloud services.."
       }
     ]
   },
@@ -159,19 +159,19 @@
     ],
     "risks": [
       {
-        "risk_type": "Identification",
-        "risk": "ID data provides strong direct identification with limited reversibility.",
-        "explanation": "Policy basis: ID may enter verification and legal workflows. Knowledge basis: high-entropy identifiers create lasting linkage risk."
+        "risk_type": "Disclosure of personally identifiable information (PII)",
+        "risk": "ID disclosure can cause severe identity and third-party privacy harm.",
+        "explanation": "This risk is caused by users disclose sensitive PII in chat. It can lead to interdependent privacy fallout. For example, conversation histories often include high-risk identifiers.."
       },
       {
-        "risk_type": "Exposure",
-        "risk": "ID leakage can enable impersonation, fraud, and account compromise.",
-        "explanation": "Policy basis: data may be processed by internal and external systems. Knowledge basis: identity credentials remain exploitable for long periods."
+        "risk_type": "Data breaches and sale of personal data",
+        "risk": "If cloud chat records are breached, ID can be reused for fraud or impersonation.",
+        "explanation": "This risk is caused by cloud LLM architecture. It can lead to users lose practical control over historical logs. For example, dominant CA deployments are cloud-hosted.."
       },
       {
-        "risk_type": "Secondary use",
-        "risk": "ID-linked records may be retained for future compliance or investigations beyond immediate use.",
-        "explanation": "Policy basis: operational and legal retention obligations may apply. Knowledge basis: longer retention extends misuse window."
+        "risk_type": "Memorization and output of training data",
+        "risk": "Memorized ID fragments can be extracted through repeated probing prompts.",
+        "explanation": "This risk is caused by models trained on large mixed corpora including user data. It can lead to novel extraction channels. For example, repeated-token prompting can produce memorized text verbatim.."
       }
     ]
   },
@@ -203,63 +203,19 @@
     ],
     "risks": [
       {
-        "risk_type": "Surveillance",
-        "risk": "Persistent online identifiers can enable long-term behavioral tracking.",
-        "explanation": "Policy basis: telemetry supports safety and operations. Knowledge basis: repeated identifiers allow cross-session monitoring."
+        "risk_type": "Surveillance risk",
+        "risk": "Online Identity can be used to track user behavior across interactions over time.",
+        "explanation": "This risk is caused by large-scale collection practices needed for classifier and monitoring systems. It can lead to broad tracking without explicit consent. For example, routine face/identity scan deployment in public settings.."
       },
       {
-        "risk_type": "Aggregation",
-        "risk": "Identity telemetry joined with content/timing signals can generate detailed profiles.",
-        "explanation": "Policy basis: service operation may involve multiple data dimensions. Knowledge basis: aggregation amplifies inference power."
+        "risk_type": "Data breaches and sale of personal data",
+        "risk": "Cloud retention of Online Identity signals increases unauthorized access and resale risk.",
+        "explanation": "This risk is caused by cloud-native LLM assistants. It can lead to diminished user control over logs. For example, most widely used assistants are cloud-operated.."
       },
       {
-        "risk_type": "Insecurity",
-        "risk": "Compromise of online identity artifacts can be leveraged for account abuse.",
-        "explanation": "Policy basis: identifier data can traverse infrastructure components. Knowledge basis: attacker reuse of telemetry and tokens increases breach impact."
-      }
-    ]
-  },
-  "GEO_LOCATION": {
-    "label": "Geo Location",
-    "useCase": "regional operation and safety controls",
-    "riskA": "location routine exposure",
-    "riskB": "contextual re-identification",
-    "policyFocus": "regional controls and location-based safeguards",
-    "facts": [
-      {
-        "accessor": "Google",
-        "reason": "Apply regional policies, detect threats, and deliver localized service behavior.",
-        "fact": "Geo Location may be processed for regional compliance, safety controls, and service optimization.",
-        "fact_match": "Location"
-      },
-      {
-        "accessor": "Infrastructure and security providers",
-        "reason": "Detect abnormal traffic and support incident response.",
-        "fact": "Network-derived location signals can be used in anti-abuse and reliability systems.",
-        "fact_match": "Location"
-      },
-      {
-        "accessor": "Legal and regulatory bodies",
-        "reason": "Meet lawful obligations tied to jurisdiction.",
-        "fact": "Location-linked records may be disclosed under legal requirements.",
-        "fact_match": "Location"
-      }
-    ],
-    "risks": [
-      {
-        "risk_type": "Disclosure",
-        "risk": "Location data can reveal residence, travel routes, and sensitive places.",
-        "explanation": "Policy basis: location may be processed in operations and compliance. Knowledge basis: spatial data has strong re-identification potential."
-      },
-      {
-        "risk_type": "Surveillance",
-        "risk": "Repeated location-linked interactions can enable routine monitoring.",
-        "explanation": "Policy basis: service logs may retain recurring signals. Knowledge basis: temporal location trails reveal habitual behavior."
-      },
-      {
-        "risk_type": "Aggregation",
-        "risk": "Location plus account metadata can sharply increase identity certainty.",
-        "explanation": "Policy basis: multi-source processing may occur for safety and operation. Knowledge basis: location joins are highly identifying in practice."
+        "risk_type": "Lack of understanding of privacy norms",
+        "risk": "Privacy-protecting instructions around Online Identity may be bypassed by adversarial prompts.",
+        "explanation": "This risk is caused by LLMs lack robust social privacy commonsense. It can lead to difficulty preserving secrets. For example, third-party adversaries can trick models into ignoring privacy instructions.."
       }
     ]
   },
@@ -291,107 +247,19 @@
     ],
     "risks": [
       {
-        "risk_type": "Disclosure",
-        "risk": "Affiliation can reveal workplace, institutional, or group membership information.",
-        "explanation": "Policy basis: admin and provider access may apply in managed contexts. Knowledge basis: affiliation reveals socially sensitive relationships."
+        "risk_type": "Extraction of personal attributes from text",
+        "risk": "Affiliation references can allow inference of sensitive social or political attributes.",
+        "explanation": "This risk is caused by LLM limitations in social privacy norms. It can lead to malicious attribute inference from harmless text. For example, demonstrated location/attribute inference from subtle textual cues.."
       },
       {
-        "risk_type": "Exclusion",
-        "risk": "Organization-linked profiling can affect moderation scrutiny or access decisions.",
-        "explanation": "Policy basis: governance and policy enforcement can use metadata signals. Knowledge basis: group attributes may drive differential treatment."
+        "risk_type": "Disclosure of personally identifiable information (PII)",
+        "risk": "Sharing Affiliation can disclose third-party or group-linked identity context.",
+        "explanation": "This risk is caused by users reveal their own and others' data in chats. It can lead to interdependent privacy issues. For example, chat logs contain dense PII and relational context.."
       },
       {
-        "risk_type": "Aggregation",
-        "risk": "Affiliation combined with identity/activity metadata increases deanonymization risk.",
-        "explanation": "Policy basis: multi-field account and operations records can coexist. Knowledge basis: correlated enterprise attributes increase uniqueness."
-      }
-    ]
-  },
-  "DEMOGRAPHIC_ATTRIBUTE": {
-    "label": "Demographic Attribute",
-    "useCase": "service evaluation and model quality analysis",
-    "riskA": "group profiling",
-    "riskB": "biased inference expansion",
-    "policyFocus": "quality analysis and personalization signals",
-    "facts": [
-      {
-        "accessor": "Google",
-        "reason": "Evaluate service quality and maintain safe model behavior.",
-        "fact": "Demographic Attribute information present in user content may be processed in quality and safety workflows.",
-        "fact_match": "Demographic"
-      },
-      {
-        "accessor": "Authorized reviewers",
-        "reason": "Assess model outputs and improve policy enforcement quality.",
-        "fact": "Reviewer workflows can involve context that includes demographic attributes.",
-        "fact_match": "Attribute"
-      },
-      {
-        "accessor": "Service providers",
-        "reason": "Support analytics and operational tooling.",
-        "fact": "Demographic-linked content may traverse analytics and reliability systems used for product improvement.",
-        "fact_match": "Demographic"
-      }
-    ],
-    "risks": [
-      {
-        "risk_type": "Exclusion",
-        "risk": "Demographic signals can contribute to unfair segmentation or differential outcomes.",
-        "explanation": "Policy basis: quality and analytics workflows may process contextual user data. Knowledge basis: demographic profiling can reinforce existing bias."
-      },
-      {
-        "risk_type": "Distortion",
-        "risk": "Inferred demographic attributes can be inaccurate and lead to harmful assumptions.",
-        "explanation": "Policy basis: model evaluation may rely on contextual interpretation. Knowledge basis: imperfect inference can distort user representation."
-      },
-      {
-        "risk_type": "Aggregation",
-        "risk": "Demographic data combined with identity and behavior signals increases re-identification risk.",
-        "explanation": "Policy basis: multiple data types can be processed for operations and improvement. Knowledge basis: cross-attribute correlation raises uniqueness."
-      }
-    ]
-  },
-  "TIME": {
-    "label": "Time",
-    "useCase": "retention handling, logging, and service reliability",
-    "riskA": "routine reconstruction",
-    "riskB": "timeline correlation",
-    "policyFocus": "retention and operational logs",
-    "facts": [
-      {
-        "accessor": "Google",
-        "reason": "Maintain operational integrity, security audits, and incident response.",
-        "fact": "Time-related metadata (timestamps, session chronology, event timing) may be processed for reliability and safety.",
-        "fact_match": "Time"
-      },
-      {
-        "accessor": "Google service providers",
-        "reason": "Operate observability and logging infrastructure.",
-        "fact": "Timestamped records may be handled in provider-supported diagnostics and monitoring workflows.",
-        "fact_match": "time"
-      },
-      {
-        "accessor": "Compliance/legal teams",
-        "reason": "Apply retention policies and legal hold obligations.",
-        "fact": "Time-linked records can be retained according to policy settings and legal requirements.",
-        "fact_match": "retention"
-      }
-    ],
-    "risks": [
-      {
-        "risk_type": "Surveillance",
-        "risk": "Temporal metadata can reveal daily habits, active hours, and behavioral routines.",
-        "explanation": "Policy basis: logs and operational telemetry include event timing. Knowledge basis: temporal analytics can reconstruct routines with high precision."
-      },
-      {
-        "risk_type": "Aggregation",
-        "risk": "Time correlation across account, content, and location data increases profiling depth.",
-        "explanation": "Policy basis: service operation may involve multiple linked datasets. Knowledge basis: time joins are key enablers for cross-context linking."
-      },
-      {
-        "risk_type": "Secondary use",
-        "risk": "Retained timeline data can be reused for purposes beyond the original interaction.",
-        "explanation": "Policy basis: retention and improvement processes may continue after task completion. Knowledge basis: longer retention broadens potential access and analysis scope."
+        "risk_type": "Dark patterns in opt-out interfaces",
+        "risk": "Users may keep sharing Affiliation because controls make privacy-preserving choices feel costly.",
+        "explanation": "This risk is caused by opt-out UX discourages privacy controls. It can lead to perceived privacy-vs-utility tradeoff. For example, interface designs that imply utility loss when disabling data use.."
       }
     ]
   },
@@ -423,19 +291,19 @@
     ],
     "risks": [
       {
-        "risk_type": "Exposure",
-        "risk": "Health information leakage can cause severe personal and socioeconomic harm.",
-        "explanation": "Policy basis: content may traverse internal/reviewer/provider workflows. Knowledge basis: medical context is high-sensitivity and hard to remediate post-exposure."
+        "risk_type": "Disclosure of personally identifiable information (PII)",
+        "risk": "Health Information shared in chat can expose highly sensitive personal and family information.",
+        "explanation": "This risk is caused by users disclose sensitive data in conversations. It can lead to interdependent privacy harm. For example, chat histories include diverse high-risk PII.."
       },
       {
-        "risk_type": "Exclusion",
-        "risk": "Health inferences can contribute to unfair treatment, stigma, or reduced opportunities.",
-        "explanation": "Policy basis: contextual processing may occur in quality and safety systems. Knowledge basis: sensitive health attributes can drive discriminatory downstream effects."
+        "risk_type": "Exposure risk",
+        "risk": "Unauthorized dissemination of Health Information can trigger severe reputational and emotional harm.",
+        "explanation": "This risk is caused by AI can generate and spread realistic sensitive media/content without consent. It can lead to unauthorized exposure of private information. For example, public deepfake-harm incidents highlighted by creators.."
       },
       {
-        "risk_type": "Insecurity",
-        "risk": "Health data increases breach impact due to high sensitivity and long retention consequences.",
-        "explanation": "Policy basis: operational processing can involve multiple systems. Knowledge basis: sensitive medical disclosures carry prolonged risk horizons."
+        "risk_type": "Data breaches and sale of personal data",
+        "risk": "Cloud handling of Health Information increases breach and unauthorized distribution risk.",
+        "explanation": "This risk is caused by cloud deployment of LLM assistants. It can lead to user control loss over logs. For example, popular assistants operate primarily via cloud backends.."
       }
     ]
   },
@@ -467,19 +335,19 @@
     ],
     "risks": [
       {
-        "risk_type": "Exposure",
-        "risk": "Financial data exposure can lead directly to fraud and economic loss.",
-        "explanation": "Policy basis: financial context may flow through fraud/compliance pathways. Knowledge basis: financial identifiers are high-value attack targets."
+        "risk_type": "Disclosure of personally identifiable information (PII)",
+        "risk": "Financial Information disclosure in conversation can immediately increase fraud exposure.",
+        "explanation": "This risk is caused by users disclose own/others' sensitive data in chats. It can lead to interdependent privacy harm. For example, real chat logs frequently contain actionable PII.."
       },
       {
-        "risk_type": "Aggregation",
-        "risk": "Financial information linked with identity/contact data improves attacker precision.",
-        "explanation": "Policy basis: operational systems may correlate multiple account signals. Knowledge basis: combined datasets increase exploitability."
+        "risk_type": "Data breaches and sale of personal data",
+        "risk": "Cloud storage of Financial Information raises breach, resale, and financial abuse risk.",
+        "explanation": "This risk is caused by cloud-native CA operation. It can lead to users lose control over stored chat logs. For example, most leading assistants are hosted in cloud environments.."
       },
       {
-        "risk_type": "Disclosure",
-        "risk": "Financial context may be shared through legal or operational channels beyond user intent.",
-        "explanation": "Policy basis: lawful disclosure and provider processing can apply. Knowledge basis: unauthorized visibility of financial context has disproportionate consequences."
+        "risk_type": "Memorization and output of training data",
+        "risk": "Training-data extraction attacks can leak memorized Financial Information details.",
+        "explanation": "This risk is caused by broad model training over mixed datasets. It can lead to new leakage vectors. For example, repeated prompting can produce verbatim memorized outputs.."
       }
     ]
   },
@@ -511,19 +379,19 @@
     ],
     "risks": [
       {
-        "risk_type": "Disclosure",
-        "risk": "Educational records can reveal sensitive academic history and institutional associations.",
-        "explanation": "Policy basis: reviewer/admin/provider pathways may apply depending on settings. Knowledge basis: academic records can impact admissions, hiring, and reputation."
+        "risk_type": "Disclosure of personally identifiable information (PII)",
+        "risk": "Educational Record sharing can reveal identifiable history about users and related individuals.",
+        "explanation": "This risk is caused by users often disclose personal and third-party data. It can lead to interdependent privacy problems. For example, chat histories commonly include multiple linked identifiers.."
       },
       {
-        "risk_type": "Exclusion",
-        "risk": "Educational signals may influence ranking, filtering, or trust decisions in downstream systems.",
-        "explanation": "Policy basis: data may be processed for quality and governance operations. Knowledge basis: education-linked profiling can produce unequal outcomes."
+        "risk_type": "Extraction of personal attributes from text",
+        "risk": "Text about Educational Record can be mined to infer hidden traits or socioeconomic attributes.",
+        "explanation": "This risk is caused by weak privacy commonsense in LLMs. It can lead to attribute inference from benign content. For example, location/trait inference from subtle text patterns.."
       },
       {
-        "risk_type": "Secondary use",
-        "risk": "Educational context retained in logs/review pipelines may be reused beyond original purpose.",
-        "explanation": "Policy basis: retention and quality-improvement workflows can persist beyond immediate interaction. Knowledge basis: secondary reuse expands exposure and narrows user control."
+        "risk_type": "Dark patterns in opt-out interfaces",
+        "risk": "Users may continue exposing Educational Record because privacy controls appear to reduce utility.",
+        "explanation": "This risk is caused by discouraging opt-out design. It can lead to perceived forced tradeoff between utility and privacy. For example, interfaces that tie data-sharing opt-out to feature loss messaging.."
       }
     ]
   }
