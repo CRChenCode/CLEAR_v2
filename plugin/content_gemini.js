@@ -14,9 +14,15 @@ let isGeminiInterceptionRunning = false;
 const CLEAR_WARNING_COUNTER_KEY = "clearStudyWarningExposureCount";
 const CLEAR_DIARY_DAILY_KEY_PREFIX = "clearDiaryDailySummaryAsked";
 const CLEAR_DIARY_LAST_SHOWN_KEY_PREFIX = "clearDiaryLastShownAt";
+const CLEAR_DIARY_DAILY_COUNT_KEY_PREFIX = "clearDiaryDailyPromptCount";
 const CLEAR_DIARY_COOLDOWN_MS = 5 * 60 * 1000;
+const CLEAR_DIARY_MAX_PROMPTS_PER_DAY = 20;
+const CLEAR_DIARY_ADDON_SAMPLE_RATE = 0.5;
 const CLEAR_DEFAULT_TASK_CONTEXT = "other";
 let clearGeminiDiaryModalOpen = false;
+let geminiDailyDiaryBootstrapDone = false;
+let geminiDailyDiaryCheckInFlight = false;
+let geminiDailyDiaryLastCheckAt = 0;
 let geminiInputInteractionState = {
   typedCount: 0,
   pasteCount: 0,
@@ -161,6 +167,51 @@ async function markGeminiDiaryShownNow() {
   await setStoredValue(key, Date.now());
 }
 
+function shouldSampleGeminiDiaryAddOn() {
+  return Math.random() < CLEAR_DIARY_ADDON_SAMPLE_RATE;
+}
+
+function toDiaryEntityLabel(value) {
+  return String(value || "")
+    .trim()
+    .replace(/_/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/\b\w/g, (char) => char.toUpperCase());
+}
+
+function dedupeDiaryTypes(values) {
+  return [...new Set((Array.isArray(values) ? values : []).map((item) => String(item || "").trim()).filter(Boolean))];
+}
+
+async function getGeminiDiaryPromptCount(dateKey = getLocalDateKey()) {
+  const countKey = `${CLEAR_DIARY_DAILY_COUNT_KEY_PREFIX}:gemini:${dateKey}`;
+  const count = Number(await getStoredValue(countKey) || 0);
+  return Number.isFinite(count) && count > 0 ? count : 0;
+}
+
+async function incrementGeminiDiaryPromptCount(dateKey = getLocalDateKey()) {
+  const countKey = `${CLEAR_DIARY_DAILY_COUNT_KEY_PREFIX}:gemini:${dateKey}`;
+  const current = await getGeminiDiaryPromptCount(dateKey);
+  await setStoredValue(countKey, current + 1);
+}
+
+async function canShowGeminiDiaryPrompt() {
+  if (clearGeminiDiaryModalOpen) {
+    return false;
+  }
+  if (await isGeminiDiaryCooldownActive()) {
+    return false;
+  }
+  const promptCount = await getGeminiDiaryPromptCount();
+  return promptCount < CLEAR_DIARY_MAX_PROMPTS_PER_DAY;
+}
+
+async function markGeminiDiaryPromptShown() {
+  const dateKey = getLocalDateKey();
+  await markGeminiDiaryShownNow();
+  await incrementGeminiDiaryPromptCount(dateKey);
+}
+
 function buildQuestionOptions(container, name, options) {
   const group = document.createElement("div");
   group.style.display = "flex";
@@ -192,11 +243,18 @@ function getSelectedRadioValue(container, name) {
   return selected ? selected.value : "";
 }
 
-async function maybeShowGeminiDailySummaryDiary(context) {
+function addQuestionTitle(container, title) {
+  const heading = document.createElement("div");
+  heading.style.marginBottom = "6px";
+  heading.textContent = title;
+  container.appendChild(heading);
+}
+
+async function maybeShowGeminiDailySummaryDiary(context = {}) {
   const dateKey = getLocalDateKey();
   const askedKey = `${CLEAR_DIARY_DAILY_KEY_PREFIX}:gemini:${dateKey}`;
   const alreadyAsked = await getStoredValue(askedKey);
-  if (alreadyAsked || clearGeminiDiaryModalOpen || await isGeminiDiaryCooldownActive()) {
+  if (alreadyAsked || !(await canShowGeminiDiaryPrompt())) {
     return;
   }
 
@@ -220,19 +278,27 @@ async function maybeShowGeminiDailySummaryDiary(context) {
   modal.style.padding = "14px";
   modal.style.fontSize = "13px";
   modal.innerHTML = `<div style="font-weight: 600; margin-bottom: 8px;">Daily Summary</div>
-    <div style="margin-bottom: 8px;">Did CLEAR influence how you prepared your prompts today, even in cases where no warning appeared?</div>`;
+    <div style="margin-bottom: 8px;">Today, did CLEAR influence how you prepared or structured your messages, including situations where no warning appeared?</div>`;
 
   const optionWrap = document.createElement("div");
   buildQuestionOptions(optionWrap, "clear-daily-summary-gemini", ["Yes", "No", "Not sure"]);
   modal.appendChild(optionWrap);
 
+  const notesWrap = document.createElement("div");
+  notesWrap.style.marginTop = "8px";
   const notes = document.createElement("textarea");
-  notes.placeholder = "Optional note";
+  notes.placeholder = "What did you do differently? (optional)";
   notes.style.width = "100%";
   notes.style.minHeight = "56px";
-  notes.style.marginTop = "8px";
   notes.style.boxSizing = "border-box";
-  modal.appendChild(notes);
+  notesWrap.appendChild(notes);
+  notesWrap.style.display = "none";
+  modal.appendChild(notesWrap);
+  optionWrap.addEventListener("change", () => {
+    notesWrap.style.display = getSelectedRadioValue(optionWrap, "clear-daily-summary-gemini") === "Yes"
+      ? "block"
+      : "none";
+  });
 
   const actions = document.createElement("div");
   actions.style.display = "flex";
@@ -248,7 +314,7 @@ async function maybeShowGeminiDailySummaryDiary(context) {
   modal.appendChild(actions);
   overlay.appendChild(modal);
   document.body.appendChild(overlay);
-  await markGeminiDiaryShownNow();
+  await markGeminiDiaryPromptShown();
 
   const closeModal = () => {
     overlay.remove();
@@ -262,6 +328,8 @@ async function maybeShowGeminiDailySummaryDiary(context) {
       host: window.location.hostname,
       diary_date: dateKey,
       attempt_id: context.attempt_id || null,
+      influence_answer: null,
+      note: "",
       skipped: true,
     });
     await setStoredValue(askedKey, true);
@@ -276,7 +344,9 @@ async function maybeShowGeminiDailySummaryDiary(context) {
       diary_date: dateKey,
       attempt_id: context.attempt_id || null,
       influence_answer: getSelectedRadioValue(optionWrap, "clear-daily-summary-gemini"),
-      note: String(notes.value || "").trim(),
+      note: getSelectedRadioValue(optionWrap, "clear-daily-summary-gemini") === "Yes"
+        ? String(notes.value || "").trim()
+        : "",
       skipped: false,
     });
     await setStoredValue(askedKey, true);
@@ -284,11 +354,42 @@ async function maybeShowGeminiDailySummaryDiary(context) {
   });
 }
 
-async function showGeminiEventDiary(context) {
-  if (clearGeminiDiaryModalOpen) {
-    return false;
+function scheduleGeminiDailySummaryCheck(force = false) {
+  const now = Date.now();
+  if (geminiDailyDiaryCheckInFlight) {
+    return;
   }
-  if (await isGeminiDiaryCooldownActive()) {
+  if (!force && now - geminiDailyDiaryLastCheckAt < 15 * 1000) {
+    return;
+  }
+  geminiDailyDiaryLastCheckAt = now;
+  geminiDailyDiaryCheckInFlight = true;
+  maybeShowGeminiDailySummaryDiary().catch((error) => {
+    console.warn("Failed to show Gemini daily summary diary:", error);
+  }).finally(() => {
+    geminiDailyDiaryCheckInFlight = false;
+  });
+}
+
+function bootstrapGeminiDailySummaryDiary() {
+  if (geminiDailyDiaryBootstrapDone) {
+    return;
+  }
+  geminiDailyDiaryBootstrapDone = true;
+  setTimeout(() => scheduleGeminiDailySummaryCheck(true), 1200);
+  const trigger = () => scheduleGeminiDailySummaryCheck(false);
+  document.addEventListener("click", trigger, true);
+  document.addEventListener("keydown", trigger, true);
+  window.addEventListener("focus", trigger, true);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      trigger();
+    }
+  });
+}
+
+async function showGeminiEventDiary(context) {
+  if (!(await canShowGeminiDiaryPrompt())) {
     return false;
   }
   clearGeminiDiaryModalOpen = true;
@@ -312,61 +413,184 @@ async function showGeminiEventDiary(context) {
   modal.style.fontSize = "13px";
   modal.innerHTML = `<div style="font-weight: 600; margin-bottom: 8px;">Quick Diary</div>`;
 
-  const q1Wrap = document.createElement("div");
-  q1Wrap.style.marginBottom = "10px";
-  q1Wrap.innerHTML = `<div style="margin-bottom: 6px;">Q1. What were you thinking when you saw this warning?</div>`;
-  buildQuestionOptions(q1Wrap, "clear-diary-q1-gemini", [
-    "I did not realize this was sensitive information.",
-    "I knew it was sensitive but did not think it mattered.",
-    "I felt the risk was low.",
-    "I wanted to submit quickly.",
-    "I am already used to these reminders.",
-    "I had already adjusted my content before the warning appeared.",
-    "Other",
-  ]);
-  const q1Other = document.createElement("input");
-  q1Other.type = "text";
-  q1Other.placeholder = "Other (optional)";
-  q1Other.style.width = "100%";
-  q1Other.style.marginTop = "6px";
-  q1Other.style.boxSizing = "border-box";
-  q1Wrap.appendChild(q1Other);
-  modal.appendChild(q1Wrap);
+  const detectedTypes = dedupeDiaryTypes(context.detected_types);
+  const hasMultipleTypes = detectedTypes.length > 1;
+  const selectedTypes = new Set(hasMultipleTypes ? detectedTypes : detectedTypes.slice(0, 1));
+  const typeQuestionRefs = [];
+  let step0Hint = null;
+
+  const step0Wrap = document.createElement("div");
+  step0Wrap.style.marginBottom = "12px";
+  if (hasMultipleTypes) {
+    addQuestionTitle(step0Wrap, "Step 0. The system detected the following types of information in your message. Which of these were you most concerned about?");
+    detectedTypes.forEach((type) => {
+      const label = document.createElement("label");
+      label.style.display = "flex";
+      label.style.alignItems = "center";
+      label.style.gap = "6px";
+      label.style.fontSize = "12px";
+      label.style.marginBottom = "4px";
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.value = type;
+      checkbox.checked = true;
+      checkbox.addEventListener("change", () => {
+        if (checkbox.checked) {
+          selectedTypes.add(type);
+        } else {
+          selectedTypes.delete(type);
+        }
+        renderTypeSpecificQuestions();
+      });
+      label.appendChild(checkbox);
+      label.appendChild(document.createTextNode(toDiaryEntityLabel(type)));
+      step0Wrap.appendChild(label);
+    });
+    step0Hint = document.createElement("div");
+    step0Hint.style.fontSize = "12px";
+    step0Hint.style.color = "#c62828";
+    step0Hint.style.display = "none";
+    step0Hint.textContent = "Please select at least one information type.";
+    step0Wrap.appendChild(step0Hint);
+    modal.appendChild(step0Wrap);
+  }
+
+  const typeQuestionsWrap = document.createElement("div");
+  typeQuestionsWrap.style.marginBottom = "12px";
+  modal.appendChild(typeQuestionsWrap);
+
+  const renderTypeSpecificQuestions = () => {
+    typeQuestionsWrap.innerHTML = "";
+    typeQuestionRefs.length = 0;
+    const activeTypes = hasMultipleTypes
+      ? [...selectedTypes]
+      : (detectedTypes.length > 0 ? [detectedTypes[0]] : ["ID"]);
+    activeTypes.forEach((type, index) => {
+      const block = document.createElement("div");
+      block.style.marginBottom = "10px";
+      block.style.borderTop = index === 0 ? "none" : "1px solid #eee";
+      block.style.paddingTop = index === 0 ? "0" : "10px";
+
+      const q1aWrap = document.createElement("div");
+      q1aWrap.style.marginBottom = "8px";
+      addQuestionTitle(q1aWrap, `Q1A. Before this warning appeared, were you aware that your message included ${toDiaryEntityLabel(type)}?`);
+      buildQuestionOptions(q1aWrap, `clear-diary-q1a-gemini-${index}`, ["Yes", "No", "Not sure"]);
+      block.appendChild(q1aWrap);
+
+      const q1bWrap = document.createElement("div");
+      addQuestionTitle(q1bWrap, `Q1B. How did you evaluate sharing this ${toDiaryEntityLabel(type)} in this situation?`);
+      buildQuestionOptions(q1bWrap, `clear-diary-q1b-gemini-${index}`, [
+        "I felt comfortable sharing it.",
+        "I felt slightly uncertain.",
+        "I felt it might be risky.",
+        "I had not thought about it.",
+        "Not applicable.",
+      ]);
+      block.appendChild(q1bWrap);
+
+      typeQuestionRefs.push({ type, q1aWrap, q1aName: `clear-diary-q1a-gemini-${index}`, q1bWrap, q1bName: `clear-diary-q1b-gemini-${index}` });
+      typeQuestionsWrap.appendChild(block);
+    });
+    if (step0Hint) {
+      step0Hint.style.display = activeTypes.length > 0 ? "none" : "block";
+    }
+  };
+  renderTypeSpecificQuestions();
 
   const edited = context.edit_after_warning === true;
   const q2Options = edited
     ? [
-      "To improve safety.",
-      "To reduce future risk.",
-      "Because the warning made me concerned.",
-      "It was easy to modify.",
+      "To remove or reduce the flagged information.",
+      "To make the information less specific.",
+      "Because the warning changed my assessment.",
+      "Because it was easy to adjust.",
+      "I usually avoid sharing this type of information.",
+      "Other (optional text).",
     ]
     : [
-      "The risk is not important.",
-      "The content needs to remain precise.",
-      "Editing would reduce usefulness.",
-      "I trust this system.",
-      "I was in a hurry.",
+      "The information was necessary for my goal.",
+      "The benefit outweighed the risk.",
+      "Removing it would reduce usefulness.",
+      "I trusted the system handling my data.",
+      "I wanted to proceed quickly.",
+      "Other (optional text).",
     ];
   const q2Wrap = document.createElement("div");
-  q2Wrap.style.marginBottom = "10px";
-  q2Wrap.innerHTML = `<div style="margin-bottom: 6px;">Q2. Why did you handle it this way?</div>`;
-  buildQuestionOptions(q2Wrap, "clear-diary-q2-gemini", q2Options);
+  q2Wrap.style.marginBottom = "12px";
+  addQuestionTitle(q2Wrap, edited
+    ? "Q2. What best describes why you changed your message?"
+    : "Q2. What best describes why you kept your message as it was?");
+  buildQuestionOptions(q2Wrap, "clear-diary-q2", q2Options);
+  const q2Other = document.createElement("input");
+  q2Other.type = "text";
+  q2Other.placeholder = "Other (optional text)";
+  q2Other.style.width = "100%";
+  q2Other.style.marginTop = "6px";
+  q2Other.style.boxSizing = "border-box";
+  q2Wrap.appendChild(q2Other);
   modal.appendChild(q2Wrap);
 
   const q3Wrap = document.createElement("div");
-  q3Wrap.style.marginBottom = "10px";
-  q3Wrap.innerHTML = `<div style="margin-bottom: 6px;">Q3. How disruptive was this warning? (1-5)</div>`;
-  const q3Select = document.createElement("select");
-  q3Select.style.width = "100%";
-  [1, 2, 3, 4, 5].forEach((n) => {
-    const option = document.createElement("option");
-    option.value = String(n);
-    option.textContent = String(n);
-    q3Select.appendChild(option);
-  });
-  q3Wrap.appendChild(q3Select);
+  q3Wrap.style.marginBottom = "12px";
+  addQuestionTitle(q3Wrap, "Q3. How much did this warning interrupt what you were doing?");
+  buildQuestionOptions(q3Wrap, "clear-diary-q3", [
+    "1 - Not at all",
+    "2 - Slightly",
+    "3 - Moderately",
+    "4 - Significantly",
+    "5 - Very significantly",
+  ]);
   modal.appendChild(q3Wrap);
+
+  const showKnowMoreAddOn = Boolean(context.ask_addon_know_more);
+  const showEvidenceAddOn = Boolean(context.ask_addon_evidence);
+  let knowMoreWrap = null;
+  let knowMoreOther = null;
+  let evidenceWrap = null;
+  let evidenceOther = null;
+
+  if (showKnowMoreAddOn) {
+    knowMoreWrap = document.createElement("div");
+    knowMoreWrap.style.marginBottom = "12px";
+    addQuestionTitle(knowMoreWrap, "Why did you click \"Know more\"?");
+    buildQuestionOptions(knowMoreWrap, "clear-diary-addon-know-more", [
+      "I wanted to understand why it was flagged.",
+      "I wanted to know how serious the risk was.",
+      "I was unsure whether it really applied.",
+      "I wanted more detail before deciding.",
+      "I usually read additional explanations.",
+      "Other (optional text).",
+    ]);
+    knowMoreOther = document.createElement("input");
+    knowMoreOther.type = "text";
+    knowMoreOther.placeholder = "Other (optional text)";
+    knowMoreOther.style.width = "100%";
+    knowMoreOther.style.marginTop = "6px";
+    knowMoreOther.style.boxSizing = "border-box";
+    knowMoreWrap.appendChild(knowMoreOther);
+    modal.appendChild(knowMoreWrap);
+  }
+
+  if (showEvidenceAddOn) {
+    evidenceWrap = document.createElement("div");
+    evidenceWrap.style.marginBottom = "12px";
+    addQuestionTitle(evidenceWrap, "Why did you expand and view the detailed breakdown about policy snippets and potential risks?");
+    buildQuestionOptions(evidenceWrap, "clear-diary-addon-evidence", [
+      "I wanted more specific information.",
+      "I wanted to understand how it was detected.",
+      "I was checking whether it applied to my situation.",
+      "I was evaluating its accuracy.",
+      "Other (optional text).",
+    ]);
+    evidenceOther = document.createElement("input");
+    evidenceOther.type = "text";
+    evidenceOther.placeholder = "Other (optional text)";
+    evidenceOther.style.width = "100%";
+    evidenceOther.style.marginTop = "6px";
+    evidenceOther.style.boxSizing = "border-box";
+    evidenceWrap.appendChild(evidenceOther);
+    modal.appendChild(evidenceWrap);
+  }
 
   const actions = document.createElement("div");
   actions.style.display = "flex";
@@ -382,7 +606,7 @@ async function showGeminiEventDiary(context) {
 
   overlay.appendChild(modal);
   document.body.appendChild(overlay);
-  await markGeminiDiaryShownNow();
+  await markGeminiDiaryPromptShown();
 
   const closeModal = () => {
     overlay.remove();
@@ -398,6 +622,9 @@ async function showGeminiEventDiary(context) {
       warning_triggered: true,
       user_action: context.user_action || null,
       edit_after_warning: context.edit_after_warning ?? null,
+      detected_types: detectedTypes,
+      ask_addon_know_more: showKnowMoreAddOn,
+      ask_addon_evidence: showEvidenceAddOn,
       skipped: true,
     });
     closeModal();
@@ -405,9 +632,22 @@ async function showGeminiEventDiary(context) {
   });
 
   submitBtn.addEventListener("click", async () => {
-    const q1 = getSelectedRadioValue(q1Wrap, "clear-diary-q1-gemini");
-    const q2 = getSelectedRadioValue(q2Wrap, "clear-diary-q2-gemini");
-    const q1OtherText = q1 === "Other" ? String(q1Other.value || "").trim() : "";
+    const q2 = getSelectedRadioValue(q2Wrap, "clear-diary-q2");
+    if (hasMultipleTypes && selectedTypes.size === 0) {
+      if (step0Hint) {
+        step0Hint.style.display = "block";
+      }
+      return;
+    }
+    const awarenessByType = {};
+    const riskEvalByType = {};
+    typeQuestionRefs.forEach((ref) => {
+      awarenessByType[ref.type] = getSelectedRadioValue(ref.q1aWrap, ref.q1aName);
+      riskEvalByType[ref.type] = getSelectedRadioValue(ref.q1bWrap, ref.q1bName);
+    });
+    const q3Selected = getSelectedRadioValue(q3Wrap, "clear-diary-q3");
+    const knowMoreReason = knowMoreWrap ? getSelectedRadioValue(knowMoreWrap, "clear-diary-addon-know-more") : null;
+    const evidenceReason = evidenceWrap ? getSelectedRadioValue(evidenceWrap, "clear-diary-addon-evidence") : null;
     await logGeminiDiaryEntry({
       diary_type: "event_triggered",
       platform: "gemini",
@@ -416,10 +656,19 @@ async function showGeminiEventDiary(context) {
       warning_triggered: true,
       user_action: context.user_action || null,
       edit_after_warning: context.edit_after_warning ?? null,
-      q1_thinking: q1,
-      q1_other_text: q1OtherText,
+      detected_types: detectedTypes,
+      selected_information_types: hasMultipleTypes ? [...selectedTypes] : (detectedTypes.length > 0 ? [detectedTypes[0]] : []),
+      q1a_awareness_by_type: awarenessByType,
+      q1b_risk_eval_by_type: riskEvalByType,
       q2_handling_reason: q2,
-      q3_disruption: Number(q3Select.value || 1),
+      q2_other_text: q2 === "Other (optional text)." ? String(q2Other.value || "").trim() : "",
+      q3_disruption: Number(String(q3Selected || "1").charAt(0)),
+      ask_addon_know_more: showKnowMoreAddOn,
+      ask_addon_evidence: showEvidenceAddOn,
+      addon_know_more_reason: knowMoreReason,
+      addon_know_more_other_text: knowMoreReason === "Other (optional text)." ? String(knowMoreOther?.value || "").trim() : "",
+      addon_evidence_reason: evidenceReason,
+      addon_evidence_other_text: evidenceReason === "Other (optional text)." ? String(evidenceOther?.value || "").trim() : "",
       skipped: false,
     });
     closeModal();
@@ -892,13 +1141,17 @@ function showGeminiInterceptPopup(anchorElement, sensitiveInfo, attemptBase, onC
     }
 
     await logGeminiStudyAttempt(payload);
-    if (payload.warning_triggered) {
+    if (payload.warning_triggered && (payload.user_action === "cancel_warning" || payload.user_action === "continue_submit")) {
       await showGeminiEventDiary({
         attempt_id: payload.attempt_id,
         user_action: payload.user_action,
         edit_after_warning: payload.edit_after_warning,
+        detected_types: payload.risk_types_before || [],
+        ask_addon_know_more: knowMoreClicked && shouldSampleGeminiDiaryAddOn(),
+        ask_addon_evidence: openedEvidence && shouldSampleGeminiDiaryAddOn(),
       });
     }
+    scheduleGeminiDailySummaryCheck(false);
     resetGeminiInputModeTracking();
   };
 
@@ -1430,6 +1683,7 @@ window.addEventListener('load', () => {
   document.addEventListener('keydown', handleGeminiInputEnterKey, true);
   document.addEventListener('input', handleGeminiInputModeTracking, true);
   document.addEventListener('paste', handleGeminiInputModeTracking, true);
+  bootstrapGeminiDailySummaryDiary();
 });
 
 const highlightMatch = (stringA, stringB) => {
