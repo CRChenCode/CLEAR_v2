@@ -1,4 +1,3 @@
-const AUTH_KEY = "clearAuth";
 const PARTICIPANT_ID_KEY = "clearParticipantId";
 
 const statusEl = document.getElementById("status");
@@ -18,12 +17,6 @@ function normalizeParticipantId(value) {
     return null;
   }
   return normalized;
-}
-
-function resetAuth() {
-  chrome.storage.local.remove([AUTH_KEY], () => {
-    setStatus("Firebase anonymous session reset.");
-  });
 }
 
 function saveParticipantId() {
@@ -53,7 +46,6 @@ function openOptions() {
   chrome.runtime.openOptionsPage();
 }
 
-document.getElementById("resetAuthBtn").addEventListener("click", resetAuth);
 document.getElementById("openOptionsBtn").addEventListener("click", openOptions);
 document.getElementById("saveParticipantIdBtn").addEventListener("click", saveParticipantId);
 participantIdInputEl.addEventListener("keydown", (event) => {

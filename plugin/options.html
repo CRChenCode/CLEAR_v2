@@ -11,7 +11,8 @@
         --text: #13223a;
         --muted: #5d6c85;
         --border: #d8e0ee;
-        --accent: #0a66ff;
+        --accent: #0f766e;
+        --accent-soft: #e7f6f4;
       }
 
       body {
@@ -22,11 +23,11 @@
       }
 
       main {
-        max-width: 760px;
-        margin: 32px auto;
+        max-width: 820px;
+        margin: 28px auto;
         background: var(--card);
         border: 1px solid var(--border);
-        border-radius: 14px;
+        border-radius: 16px;
         padding: 24px;
       }
 
@@ -35,8 +36,14 @@
         margin-bottom: 8px;
       }
 
+      h2 {
+        font-size: 18px;
+        margin: 20px 0 8px 0;
+      }
+
       h3 {
-        margin-bottom: 8px;
+        margin: 0 0 6px 0;
+        font-size: 15px;
       }
 
       p {
@@ -52,24 +59,50 @@
         margin: 6px 0;
       }
 
-      .actions {
-        display: flex;
+      .lead {
+        background: linear-gradient(135deg, #f0f7ff, #f8fffe);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 12px;
+        margin-bottom: 14px;
+      }
+
+      .faq-grid {
+        display: grid;
+        grid-template-columns: 1fr;
         gap: 10px;
-        margin-top: 18px;
       }
 
-      button {
-        border: none;
+      .faq-card {
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 12px;
+        background: #fff;
+      }
+
+      .faq-card p {
+        margin: 0 0 8px 0;
+        font-size: 14px;
+        color: var(--text);
+      }
+
+      .faq-card ul {
+        margin-top: 4px;
+      }
+
+      .tip {
+        margin-top: 16px;
+        border: 1px solid #cfe8e5;
+        background: var(--accent-soft);
         border-radius: 10px;
-        padding: 10px 14px;
-        background: var(--accent);
-        color: #fff;
-        font-weight: 600;
-        cursor: pointer;
+        padding: 10px 12px;
+        color: #1e4a46;
       }
 
-      button.secondary {
-        background: #7f8da7;
+      .meta {
+        margin-top: 14px;
+        font-size: 13px;
+        color: var(--muted);
       }
 
       #status {
@@ -86,24 +119,79 @@
   </head>
   <body>
     <main>
-      <h1>CLEAR Help</h1>
-      <p>
-        This page is now a help page. Firebase logging credentials are hardcoded in the extension and no longer require user input.
-      </p>
+      <h1>CLEAR Participant Help</h1>
+      <div class="lead">
+        <p>
+          This page is written for study participants. If something feels unclear while using CLEAR, start with the matching issue below.
+        </p>
+      </div>
 
-      <h3>Current Behavior</h3>
-      <ul>
-        <li>Risk detection runs locally in the extension.</li>
-        <li>Structured telemetry is uploaded to Firestore without raw prompt/content text.</li>
-        <li>Firebase project is fixed to <code>clearv2-19ad1</code>.</li>
-      </ul>
+      <h2>Common Issues and Fixes</h2>
+      <div class="faq-grid">
+        <section class="faq-card">
+          <h3>1) I do not see any CLEAR warning popups.</h3>
+          <ul>
+            <li>Make sure the extension is enabled in <code>chrome://extensions</code>.</li>
+            <li>Refresh the ChatGPT or Gmail tab after enabling CLEAR.</li>
+            <li>Type a message that includes obvious personal info (for example an email) and try submit again.</li>
+          </ul>
+        </section>
 
-      <div class="actions">
-        <button id="resetAuthBtn" class="secondary">Reset Firebase Session</button>
+        <section class="faq-card">
+          <h3>2) I forgot to enter my Participant ID.</h3>
+          <ul>
+            <li>Click the CLEAR toolbar icon.</li>
+            <li>Enter your Participant Tracking ID and click <strong>Save ID</strong>.</li>
+            <li>If saved successfully, the popup shows a confirmation status message.</li>
+          </ul>
+        </section>
+
+        <section class="faq-card">
+          <h3>3) I keep seeing warnings I think are false alarms.</h3>
+          <ul>
+            <li>This can happen with numbers, IDs, or context that looks sensitive.</li>
+            <li>If sharing is necessary for your task, you can still continue.</li>
+            <li>Please answer the diary question honestly, including uncertainty or interruption.</li>
+          </ul>
+        </section>
+
+        <section class="faq-card">
+          <h3>4) The diary prompt appears too often.</h3>
+          <ul>
+            <li>Diary prompts have a cooldown and daily cap, but you may still see several in active sessions.</li>
+            <li>You can use <strong>Skip</strong> when needed.</li>
+            <li>Try to complete at least some prompts so we can interpret your behavior data correctly.</li>
+          </ul>
+        </section>
+
+        <section class="faq-card">
+          <h3>5) I worry about what data is being collected.</h3>
+          <ul>
+            <li>CLEAR logs structured metadata for research analysis.</li>
+            <li>Risk detection runs locally in the extension.</li>
+            <li>Raw prompt/content text is not included in telemetry payloads.</li>
+          </ul>
+        </section>
+
+        <section class="faq-card">
+          <h3>6) The extension feels stuck or not updating after I click.</h3>
+          <ul>
+            <li>Refresh the page first.</li>
+            <li>If needed, disable and re-enable CLEAR in <code>chrome://extensions</code>.</li>
+            <li>Then reopen ChatGPT/Gmail and try one more submission.</li>
+          </ul>
+        </section>
+      </div>
+
+      <div class="tip">
+        If a problem continues, contact the study team and include: browser version, page URL (ChatGPT or Gmail), and what action triggered the issue.
+      </div>
+
+      <div class="meta">
+        CLEAR is a research prototype. Your normal workflow comes first: if a warning interrupts an urgent task, proceed as needed and record your experience in diary responses.
       </div>
 
       <div id="status"></div>
-      <p>Tip: if session/auth errors happen, click reset and retry one submission.</p>
     </main>
 
     <script src="options.js"></script>
