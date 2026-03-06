@@ -29,8 +29,7 @@ const CLEAR_DIARY_DAILY_KEY_PREFIX = "clearDiaryDailySummaryAsked";
 const CLEAR_DIARY_LAST_SHOWN_KEY_PREFIX = "clearDiaryLastShownAt";
 const CLEAR_DIARY_DAILY_COUNT_KEY_PREFIX = "clearDiaryDailyPromptCount";
 const CLEAR_DIARY_COOLDOWN_MS = 5 * 60 * 1000;
-const CLEAR_DIARY_MAX_PROMPTS_PER_DAY = 20;
-const CLEAR_DIARY_ADDON_SAMPLE_RATE = 0.5;
+const CLEAR_DIARY_MAX_PROMPTS_PER_DAY = 10;
 const GPT_DEFAULT_TASK_CONTEXT = "other";
 let gptSubmitLoggingInFlight = false;
 let clearDiaryModalOpen = false;
@@ -169,10 +168,6 @@ async function markGptDiaryShownNow() {
   await setStoredValue(key, Date.now());
 }
 
-function shouldSampleDiaryAddOn() {
-  return Math.random() < CLEAR_DIARY_ADDON_SAMPLE_RATE;
-}
-
 function toDiaryEntityLabel(value) {
   return String(value || "")
     .trim()
@@ -214,22 +209,97 @@ async function markGptDiaryPromptShown() {
   await incrementGptDiaryPromptCount(dateKey);
 }
 
+function applyDiaryOverlayStyle(overlay) {
+  overlay.style.position = "fixed";
+  overlay.style.inset = "0";
+  overlay.style.background = "rgba(15, 23, 42, 0.35)";
+  overlay.style.backdropFilter = "blur(3px)";
+  overlay.style.zIndex = "1000000";
+  overlay.style.display = "flex";
+  overlay.style.justifyContent = "center";
+  overlay.style.alignItems = "center";
+  overlay.style.padding = "12px";
+}
+
+function applyDiaryModalStyle(modal, widthExpression) {
+  modal.style.background = "#f8fafc";
+  modal.style.border = "1px solid #dbe4ee";
+  modal.style.borderRadius = "16px";
+  modal.style.width = widthExpression;
+  modal.style.maxHeight = "88vh";
+  modal.style.overflow = "auto";
+  modal.style.padding = "16px";
+  modal.style.fontSize = "13px";
+  modal.style.lineHeight = "1.45";
+  modal.style.color = "#0f172a";
+  modal.style.fontFamily = "\"Avenir Next\", \"Segoe UI\", \"Helvetica Neue\", sans-serif";
+  modal.style.boxShadow = "0 18px 48px rgba(2, 6, 23, 0.25)";
+}
+
+function styleDiarySection(section) {
+  section.style.background = "#ffffff";
+  section.style.border = "1px solid #dbe4ee";
+  section.style.borderRadius = "12px";
+  section.style.padding = "10px";
+}
+
+function styleDiaryTextInput(input) {
+  input.style.width = "100%";
+  input.style.marginTop = "6px";
+  input.style.boxSizing = "border-box";
+  input.style.border = "1px solid #cbd5e1";
+  input.style.borderRadius = "10px";
+  input.style.padding = "8px 10px";
+  input.style.fontSize = "12px";
+  input.style.background = "#fff";
+}
+
+function styleDiaryActions(actions, skipBtn, submitBtn) {
+  actions.style.display = "flex";
+  actions.style.justifyContent = "flex-end";
+  actions.style.gap = "8px";
+  actions.style.marginTop = "10px";
+
+  skipBtn.style.border = "1px solid #cbd5e1";
+  skipBtn.style.background = "#fff";
+  skipBtn.style.color = "#334155";
+  skipBtn.style.borderRadius = "999px";
+  skipBtn.style.padding = "6px 12px";
+  skipBtn.style.fontSize = "12px";
+  skipBtn.style.cursor = "pointer";
+
+  submitBtn.style.border = "1px solid #0f766e";
+  submitBtn.style.background = "linear-gradient(135deg, #0f766e, #0ea5a4)";
+  submitBtn.style.color = "#fff";
+  submitBtn.style.borderRadius = "999px";
+  submitBtn.style.padding = "6px 14px";
+  submitBtn.style.fontSize = "12px";
+  submitBtn.style.fontWeight = "600";
+  submitBtn.style.cursor = "pointer";
+}
+
 function buildQuestionOptions(container, name, options) {
   const group = document.createElement("div");
   group.style.display = "flex";
   group.style.flexDirection = "column";
-  group.style.gap = "4px";
+  group.style.gap = "6px";
+  group.style.marginTop = "4px";
 
   options.forEach((option, index) => {
     const label = document.createElement("label");
     label.style.display = "flex";
     label.style.alignItems = "center";
-    label.style.gap = "6px";
+    label.style.gap = "8px";
     label.style.fontSize = "12px";
+    label.style.padding = "7px 9px";
+    label.style.border = "1px solid #dbe4ee";
+    label.style.borderRadius = "10px";
+    label.style.background = "#fff";
     const radio = document.createElement("input");
     radio.type = "radio";
     radio.name = name;
     radio.value = option;
+    radio.style.accentColor = "#0f766e";
     if (index === 0) {
       radio.checked = true;
     }
@@ -245,9 +315,15 @@ function getSelectedRadioValue(container, name) {
   return selected ? selected.value : "";
 }
 
+function getCheckedValues(container, name) {
+  return [...container.querySelectorAll(`input[name="${name}"]:checked`)].map((item) => String(item.value || "").trim()).filter(Boolean);
+}
+
 function addQuestionTitle(container, title) {
   const heading = document.createElement("div");
   heading.style.marginBottom = "6px";
+  heading.style.fontWeight = "600";
+  heading.style.color = "#0f172a";
   heading.textContent = title;
   container.appendChild(heading);
 }
@@ -262,55 +338,100 @@ async function maybeShowGptDailySummaryDiary(context = {}) {
 
   clearDiaryModalOpen = true;
   const overlay = document.createElement("div");
-  overlay.style.position = "fixed";
-  overlay.style.inset = "0";
-  overlay.style.background = "rgba(0, 0, 0, 0.2)";
-  overlay.style.zIndex = "1000000";
-  overlay.style.display = "flex";
-  overlay.style.justifyContent = "center";
-  overlay.style.alignItems = "center";
+  applyDiaryOverlayStyle(overlay);
 
   const modal = document.createElement("div");
-  modal.style.background = "#fff";
-  modal.style.border = "1px solid #ccc";
-  modal.style.borderRadius = "10px";
-  modal.style.width = "min(520px, 92vw)";
-  modal.style.maxHeight = "88vh";
-  modal.style.overflow = "auto";
-  modal.style.padding = "14px";
-  modal.style.fontSize = "13px";
-  modal.innerHTML = `<div style="font-weight: 600; margin-bottom: 8px;">Daily Summary</div>
-    <div style="margin-bottom: 8px;">Today, did CLEAR influence how you prepared or structured your messages, including situations where no warning appeared?</div>`;
+  applyDiaryModalStyle(modal, "min(560px, 94vw)");
+  modal.innerHTML = `<div style="font-weight: 700; font-size: 16px; margin-bottom: 6px;">Daily Summary</div>
+    <div style="margin-bottom: 10px; color: #334155;">Today, did CLEAR influence how you prepared or structured your messages, including situations where no warning appeared?</div>`;
 
   const optionWrap = document.createElement("div");
+  styleDiarySection(optionWrap);
   buildQuestionOptions(optionWrap, "clear-daily-summary", ["Yes", "No", "Not sure"]);
   modal.appendChild(optionWrap);
 
+  const strategyWrap = document.createElement("div");
+  strategyWrap.style.marginTop = "10px";
+  strategyWrap.style.display = "none";
+  styleDiarySection(strategyWrap);
+  addQuestionTitle(strategyWrap, "If yes, what did you do differently?");
+  const strategyOptions = [
+    "Avoided including certain details from the start",
+    "Rephrased to be less specific",
+    "Switched tools/channels",
+    "Delayed asking until I could revise",
+    "Other",
+  ];
+  strategyOptions.forEach((option) => {
+    const label = document.createElement("label");
+    label.style.display = "flex";
+    label.style.alignItems = "center";
+    label.style.gap = "6px";
+    label.style.fontSize = "12px";
+    label.style.marginBottom = "4px";
+    label.style.padding = "6px 8px";
+    label.style.border = "1px solid #dbe4ee";
+    label.style.borderRadius = "10px";
+    label.style.background = "#fff";
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.name = "clear-daily-strategy";
+    checkbox.value = option;
+    checkbox.style.accentColor = "#0f766e";
+    label.appendChild(checkbox);
+    label.appendChild(document.createTextNode(option === "Other" ? "Other (optional text)" : option));
+    strategyWrap.appendChild(label);
+  });
+  modal.appendChild(strategyWrap);
+
+  const otherWrap = document.createElement("div");
+  otherWrap.style.display = "none";
+  otherWrap.style.marginTop = "6px";
+  const otherInput = document.createElement("input");
+  otherInput.type = "text";
+  otherInput.placeholder = "Other (optional text)";
+  styleDiaryTextInput(otherInput);
+  otherWrap.appendChild(otherInput);
+  strategyWrap.appendChild(otherWrap);
+
   const notesWrap = document.createElement("div");
-  notesWrap.style.marginTop = "8px";
+  notesWrap.style.marginTop = "10px";
+  styleDiarySection(notesWrap);
   const notes = document.createElement("textarea");
-  notes.placeholder = "What did you do differently? (optional)";
-  notes.style.width = "100%";
+  notes.placeholder = "Additional detail (optional)";
   notes.style.minHeight = "56px";
-  notes.style.boxSizing = "border-box";
+  styleDiaryTextInput(notes);
   notesWrap.appendChild(notes);
   notesWrap.style.display = "none";
   modal.appendChild(notesWrap);
   optionWrap.addEventListener("change", () => {
-    notesWrap.style.display = getSelectedRadioValue(optionWrap, "clear-daily-summary") === "Yes"
-      ? "block"
-      : "none";
+    const selected = getSelectedRadioValue(optionWrap, "clear-daily-summary");
+    const isYes = selected === "Yes";
+    strategyWrap.style.display = isYes ? "block" : "none";
+    notesWrap.style.display = isYes ? "block" : "none";
+    if (!isYes) {
+      [...strategyWrap.querySelectorAll('input[type="checkbox"]')].forEach((item) => {
+        item.checked = false;
+      });
+      otherWrap.style.display = "none";
+      otherInput.value = "";
+      notes.value = "";
+    }
+  });
+  strategyWrap.addEventListener("change", () => {
+    const selected = getCheckedValues(strategyWrap, "clear-daily-strategy");
+    otherWrap.style.display = selected.includes("Other") ? "block" : "none";
+    if (!selected.includes("Other")) {
+      otherInput.value = "";
+    }
   });
 
   const actions = document.createElement("div");
-  actions.style.display = "flex";
-  actions.style.justifyContent = "flex-end";
-  actions.style.gap = "8px";
-  actions.style.marginTop = "10px";
   const skipBtn = document.createElement("button");
   skipBtn.textContent = "Skip";
   const submitBtn = document.createElement("button");
   submitBtn.textContent = "Submit";
+  styleDiaryActions(actions, skipBtn, submitBtn);
   actions.appendChild(skipBtn);
   actions.appendChild(submitBtn);
   modal.appendChild(actions);
@@ -332,6 +453,8 @@ async function maybeShowGptDailySummaryDiary(context = {}) {
       attempt_id: context.attempt_id || null,
       influence_answer: null,
       note: "",
+      daily_strategy_changes: [],
+      daily_strategy_other_text: "",
       skipped: true,
     });
     await setStoredValue(askedKey, true);
@@ -339,15 +462,23 @@ async function maybeShowGptDailySummaryDiary(context = {}) {
   });
 
   submitBtn.addEventListener("click", async () => {
+    const influenceAnswer = getSelectedRadioValue(optionWrap, "clear-daily-summary");
+    const strategyChanges = influenceAnswer === "Yes"
+      ? getCheckedValues(strategyWrap, "clear-daily-strategy").map((item) => (
+        item === "Other" ? "Other (optional text)" : item
+      ))
+      : [];
     await logGptDiaryEntry({
       diary_type: "daily_summary",
       platform: "gpt",
       host: window.location.hostname,
       diary_date: dateKey,
       attempt_id: context.attempt_id || null,
-      influence_answer: getSelectedRadioValue(optionWrap, "clear-daily-summary"),
-      note: getSelectedRadioValue(optionWrap, "clear-daily-summary") === "Yes"
-        ? String(notes.value || "").trim()
+      influence_answer: influenceAnswer,
+      note: influenceAnswer === "Yes" ? String(notes.value || "").trim() : "",
+      daily_strategy_changes: strategyChanges,
+      daily_strategy_other_text: strategyChanges.includes("Other (optional text)")
+        ? String(otherInput.value || "").trim()
         : "",
       skipped: false,
     });
@@ -396,35 +527,24 @@ async function showGptEventDiary(context) {
   }
   clearDiaryModalOpen = true;
   const overlay = document.createElement("div");
-  overlay.style.position = "fixed";
-  overlay.style.inset = "0";
-  overlay.style.background = "rgba(0, 0, 0, 0.25)";
-  overlay.style.zIndex = "1000000";
-  overlay.style.display = "flex";
-  overlay.style.justifyContent = "center";
-  overlay.style.alignItems = "center";
+  applyDiaryOverlayStyle(overlay);
 
   const modal = document.createElement("div");
-  modal.style.background = "#fff";
-  modal.style.border = "1px solid #ccc";
-  modal.style.borderRadius = "10px";
-  modal.style.width = "min(620px, 94vw)";
-  modal.style.maxHeight = "88vh";
-  modal.style.overflow = "auto";
-  modal.style.padding = "14px";
-  modal.style.fontSize = "13px";
-  modal.innerHTML = `<div style="font-weight: 600; margin-bottom: 8px;">Quick Diary</div>`;
+  applyDiaryModalStyle(modal, "min(660px, 96vw)");
+  modal.innerHTML = `<div style="font-weight: 700; font-size: 16px; margin-bottom: 6px;">Quick Diary</div>
+    <div style="margin-bottom: 10px; color: #334155;">A short check-in to understand your decision around this warning.</div>`;
 
   const detectedTypes = dedupeDiaryTypes(context.detected_types);
   const hasMultipleTypes = detectedTypes.length > 1;
-  const selectedTypes = new Set(hasMultipleTypes ? detectedTypes : detectedTypes.slice(0, 1));
+  const selectedTypes = new Set(hasMultipleTypes ? detectedTypes.slice(0, 2) : detectedTypes.slice(0, 1));
   const typeQuestionRefs = [];
   let step0Hint = null;
 
   const step0Wrap = document.createElement("div");
   step0Wrap.style.marginBottom = "12px";
   if (hasMultipleTypes) {
-    addQuestionTitle(step0Wrap, "Step 0. The system detected the following types of information in your message. Which of these were you most concerned about?");
+    styleDiarySection(step0Wrap);
+    addQuestionTitle(step0Wrap, "Step 0. The system detected the following types of information in your message. Which one were you most concerned about? (choose up to two)");
     detectedTypes.forEach((type) => {
       const label = document.createElement("label");
       label.style.display = "flex";
@@ -432,12 +552,25 @@ async function showGptEventDiary(context) {
       label.style.gap = "6px";
       label.style.fontSize = "12px";
       label.style.marginBottom = "4px";
+      label.style.padding = "6px 8px";
+      label.style.border = "1px solid #dbe4ee";
+      label.style.borderRadius = "10px";
+      label.style.background = "#fff";
       const checkbox = document.createElement("input");
       checkbox.type = "checkbox";
       checkbox.value = type;
-      checkbox.checked = true;
+      checkbox.style.accentColor = "#0f766e";
+      checkbox.checked = selectedTypes.has(type);
       checkbox.addEventListener("change", () => {
         if (checkbox.checked) {
+          if (selectedTypes.size >= 2) {
+            checkbox.checked = false;
+            if (step0Hint) {
+              step0Hint.textContent = "You can select up to two information types.";
+              step0Hint.style.display = "block";
+            }
+            return;
+          }
           selectedTypes.add(type);
         } else {
           selectedTypes.delete(type);
@@ -470,8 +603,7 @@ async function showGptEventDiary(context) {
     activeTypes.forEach((type, index) => {
       const block = document.createElement("div");
       block.style.marginBottom = "10px";
-      block.style.borderTop = index === 0 ? "none" : "1px solid #eee";
-      block.style.paddingTop = index === 0 ? "0" : "10px";
+      styleDiarySection(block);
 
       const q1aWrap = document.createElement("div");
       q1aWrap.style.marginBottom = "8px";
@@ -483,10 +615,9 @@ async function showGptEventDiary(context) {
       addQuestionTitle(q1bWrap, `Q1B. How did you evaluate sharing this ${toDiaryEntityLabel(type)} in this situation?`);
       buildQuestionOptions(q1bWrap, `clear-diary-q1b-${index}`, [
         "I felt comfortable sharing it.",
-        "I felt slightly uncertain.",
-        "I felt it might be risky.",
-        "I had not thought about it.",
-        "Not applicable.",
+        "I had some uncertainty.",
+        "I believed it was risky to share.",
+        "I had not thought about it before.",
       ]);
       block.appendChild(q1bWrap);
 
@@ -519,6 +650,7 @@ async function showGptEventDiary(context) {
     ];
   const q2Wrap = document.createElement("div");
   q2Wrap.style.marginBottom = "12px";
+  styleDiarySection(q2Wrap);
   addQuestionTitle(q2Wrap, edited
     ? "Q2. What best describes why you changed your message?"
     : "Q2. What best describes why you kept your message as it was?");
@@ -526,14 +658,13 @@ async function showGptEventDiary(context) {
   const q2Other = document.createElement("input");
   q2Other.type = "text";
   q2Other.placeholder = "Other (optional text)";
-  q2Other.style.width = "100%";
-  q2Other.style.marginTop = "6px";
-  q2Other.style.boxSizing = "border-box";
+  styleDiaryTextInput(q2Other);
   q2Wrap.appendChild(q2Other);
   modal.appendChild(q2Wrap);
 
   const q3Wrap = document.createElement("div");
   q3Wrap.style.marginBottom = "12px";
+  styleDiarySection(q3Wrap);
   addQuestionTitle(q3Wrap, "Q3. How much did this warning interrupt what you were doing?");
   buildQuestionOptions(q3Wrap, "clear-diary-q3", [
     "1 - Not at all",
@@ -554,6 +685,7 @@ async function showGptEventDiary(context) {
   if (showKnowMoreAddOn) {
     knowMoreWrap = document.createElement("div");
     knowMoreWrap.style.marginBottom = "12px";
+    styleDiarySection(knowMoreWrap);
     addQuestionTitle(knowMoreWrap, "Why did you click \"Know more\"?");
     buildQuestionOptions(knowMoreWrap, "clear-diary-addon-know-more", [
       "I wanted to understand why it was flagged.",
@@ -566,9 +698,7 @@ async function showGptEventDiary(context) {
     knowMoreOther = document.createElement("input");
     knowMoreOther.type = "text";
     knowMoreOther.placeholder = "Other (optional text)";
-    knowMoreOther.style.width = "100%";
-    knowMoreOther.style.marginTop = "6px";
-    knowMoreOther.style.boxSizing = "border-box";
+    styleDiaryTextInput(knowMoreOther);
     knowMoreWrap.appendChild(knowMoreOther);
     modal.appendChild(knowMoreWrap);
   }
@@ -576,6 +706,7 @@ async function showGptEventDiary(context) {
   if (showEvidenceAddOn) {
     evidenceWrap = document.createElement("div");
     evidenceWrap.style.marginBottom = "12px";
+    styleDiarySection(evidenceWrap);
     addQuestionTitle(evidenceWrap, "Why did you expand and view the detailed breakdown about policy snippets and potential risks?");
     buildQuestionOptions(evidenceWrap, "clear-diary-addon-evidence", [
       "I wanted more specific information.",
@@ -587,21 +718,17 @@ async function showGptEventDiary(context) {
     evidenceOther = document.createElement("input");
     evidenceOther.type = "text";
     evidenceOther.placeholder = "Other (optional text)";
-    evidenceOther.style.width = "100%";
-    evidenceOther.style.marginTop = "6px";
-    evidenceOther.style.boxSizing = "border-box";
+    styleDiaryTextInput(evidenceOther);
     evidenceWrap.appendChild(evidenceOther);
     modal.appendChild(evidenceWrap);
   }
 
   const actions = document.createElement("div");
-  actions.style.display = "flex";
-  actions.style.justifyContent = "flex-end";
-  actions.style.gap = "8px";
   const skipBtn = document.createElement("button");
   skipBtn.textContent = "Skip";
   const submitBtn = document.createElement("button");
   submitBtn.textContent = "Submit";
+  styleDiaryActions(actions, skipBtn, submitBtn);
   actions.appendChild(skipBtn);
   actions.appendChild(submitBtn);
   modal.appendChild(actions);
@@ -942,8 +1069,8 @@ const clearGptHighlights = () => {
             user_action: "close_popup",
             edit_after_warning: null,
             detected_types: gptAttemptState.beforeRiskTypes,
-            ask_addon_know_more: gptAttemptState.knowMoreClicked && shouldSampleDiaryAddOn(),
-            ask_addon_evidence: gptAttemptState.openedEvidence && shouldSampleDiaryAddOn(),
+            ask_addon_know_more: gptAttemptState.knowMoreClicked,
+            ask_addon_evidence: gptAttemptState.openedEvidence,
           });
           if (shown) {
             gptAttemptState.diaryShown = true;
@@ -1365,10 +1492,14 @@ async function logGptSubmissionAttempt(triggerSource) {
         ? Math.max(0, decisionAtUnixMs - Number(gptAttemptState.warningShownAtUnixMs || gptAttemptState.startedAtUnixMs || decisionAtUnixMs))
         : 0,
       risk_types_before: riskTypesBefore,
+      risk_types_pre: riskTypesBefore,
       risk_types_after: riskTypesAfter,
+      risk_types_post: riskTypesAfter,
       risk_types: riskTypesAfter,
       num_entities_by_type_before: beforeCounts,
+      num_entities_by_type_pre: beforeCounts,
       num_entities_by_type_after: afterCounts,
+      num_entities_by_type_post: afterCounts,
       num_entities_by_type: afterCounts,
       final_risk_detected: afterTotal > 0,
       edit_after_warning: warningTriggered ? beforeTotal !== afterTotal : false,
@@ -1393,10 +1524,14 @@ async function logGptSubmissionAttempt(triggerSource) {
       opened_evidence: Boolean(gptAttemptState.openedEvidence),
       time_to_decision_ms: 0,
       risk_types_before: gptAttemptState.beforeRiskTypes || [],
+      risk_types_pre: gptAttemptState.beforeRiskTypes || [],
       risk_types_after: [],
+      risk_types_post: [],
       risk_types: [],
       num_entities_by_type_before: gptAttemptState.beforeCounts || {},
+      num_entities_by_type_pre: gptAttemptState.beforeCounts || {},
       num_entities_by_type_after: {},
+      num_entities_by_type_post: {},
       num_entities_by_type: {},
       final_risk_detected: null,
       edit_after_warning: null,
