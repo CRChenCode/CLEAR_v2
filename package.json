@@ -1,0 +1,16 @@
+{
+  "name": "clear-v2",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Build tooling for CLEAR Chrome extension",
+  "scripts": {
+    "build": "npm run build:plugin",
+    "build:plugin": "node scripts/build-plugin.mjs",
+    "build:plugin:fast": "CLEAR_OBFUSCATE=0 node scripts/build-plugin.mjs",
+    "clean:plugin": "rm -rf plugin-dist"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "javascript-obfuscator": "^4.1.1"
+  }
+}

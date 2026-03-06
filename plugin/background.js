@@ -80,6 +80,13 @@ const SANITIZE_PATTERN_TYPE_MAP = {
   health_card_quebec: "HEALTH_INFORMATION",
 };
 
+// Supplemental U.S.-style address detection for conversational prompts.
+// These patterns cover multi-word street names, directionals, and unit markers.
+const ADDRESS_SUPPLEMENTAL_PATTERNS = [
+  /\b\d{1,6}\s+(?:[NSEW]\.?\s+|North\s+|South\s+|East\s+|West\s+|Northeast\s+|Northwest\s+|Southeast\s+|Southwest\s+)?[A-Za-z0-9'’.-]+(?:\s+[A-Za-z0-9'’.-]+){0,5}\s+(?:street|st\.?|avenue|ave\.?|road|rd\.?|boulevard|blvd\.?|drive|dr\.?|lane|ln\.?|court|ct\.?|place|pl\.?|way|parkway|pkwy\.?|circle|cir\.?|terrace|ter\.?|trail|trl\.?|highway|hwy\.?|expressway|expy\.?|plaza|sq\.?|square)\b(?:\s*(?:#|apt\.?|apartment|unit|suite|ste\.?|floor|fl\.?)\s*[A-Za-z0-9-]+)?/gi,
+  /\b\d{1,6}\s+[A-Za-z0-9'’.-]+(?:\s+[A-Za-z0-9'’.-]+){0,5}\s*,\s*[A-Za-z][A-Za-z .'-]{1,40}\s*,\s*(?:AL|AK|AS|AZ|AR|CA|CO|CT|DC|DE|FL|GA|GU|HI|IA|ID|IL|IN|KS|KY|LA|MA|MD|ME|MI|MN|MO|MS|MT|NC|ND|NE|NH|NJ|NM|NV|NY|OH|OK|OR|PA|PR|RI|SC|SD|TN|TX|UT|VA|VI|VT|WA|WI|WV|WY)\s+\d{5}(?:-\d{4})?\b/gi,
+];
+
 const POLICY_TEXTS = {
   gpt: `OpenAI collects account information, user content, communication data, social information, and technical data (log data, usage data, device data, cookies, analytics) when users use ChatGPT services.
 OpenAI states personal information may be used to provide, administer, maintain, analyze, improve, and develop services, prevent fraud and misuse, and comply with legal obligations.
@@ -886,6 +893,7 @@ async function runLocalSensitiveDetection(config, context) {
 
   // Supplemental patterns keep compatibility for categories not covered by sanitize-pii defaults.
   patterns.push(
+    ...ADDRESS_SUPPLEMENTAL_PATTERNS.map((regex) => ({ entity_type: "ADDRESS", score: 0.94, regex })),
     { entity_type: "EMAIL", score: 0.98, regex: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g },
     { entity_type: "ID", score: 0.96, regex: /\b\d{3}-\d{2}-\d{4}\b/g }, // US SSN
     { entity_type: "ONLINE_IDENTITY", score: 0.9, regex: /\bhttps?:\/\/[^\s/$.?#].[^\s]*\b/g }, // URL

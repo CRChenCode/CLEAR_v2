@@ -30,6 +30,7 @@ const CLEAR_DIARY_LAST_SHOWN_KEY_PREFIX = "clearDiaryLastShownAt";
 const CLEAR_DIARY_DAILY_COUNT_KEY_PREFIX = "clearDiaryDailyPromptCount";
 const CLEAR_DIARY_COOLDOWN_MS = 5 * 60 * 1000;
 const CLEAR_DIARY_MAX_PROMPTS_PER_DAY = 10;
+const CLEAR_DAILY_SUMMARY_START_HOUR = 19;
 const GPT_DEFAULT_TASK_CONTEXT = "other";
 let gptSubmitLoggingInFlight = false;
 let clearDiaryModalOpen = false;
@@ -140,6 +141,14 @@ function getLocalDateKey() {
   const month = String(now.getMonth() + 1).padStart(2, "0");
   const day = String(now.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+
+function getSharedDailySummaryAskedKey(dateKey = getLocalDateKey()) {
+  return `${CLEAR_DIARY_DAILY_KEY_PREFIX}:shared:${dateKey}`;
+}
+
+function canShowDailySummaryAtCurrentLocalTime() {
+  return new Date().getHours() >= CLEAR_DAILY_SUMMARY_START_HOUR;
 }
 
 function getStoredValue(key) {
@@ -329,8 +338,11 @@ function addQuestionTitle(container, title) {
 }
 
 async function maybeShowGptDailySummaryDiary(context = {}) {
+  if (!canShowDailySummaryAtCurrentLocalTime()) {
+    return;
+  }
   const dateKey = getLocalDateKey();
-  const askedKey = `${CLEAR_DIARY_DAILY_KEY_PREFIX}:gpt:${dateKey}`;
+  const askedKey = getSharedDailySummaryAskedKey(dateKey);
   const alreadyAsked = await getStoredValue(askedKey);
   if (alreadyAsked || !(await canShowGptDiaryPrompt())) {
     return;
@@ -979,11 +991,6 @@ style.innerHTML = `
       grid-row: 1 / 3;
   }
 
-  .cardIncidents {
-      grid-column: 2 / 3;
-      grid-row: 2 / 3;
-  }
-
   #highlightContent mark {
     background-color: orange;
     color: transparent;
@@ -1178,7 +1185,6 @@ const clearGptHighlights = () => {
       } catch (error) {
         console.error('Error:', error);
       }
-      // addCloseButton('sgtBox');
       positionAndSizeSuggestionBox();
     });
   };
@@ -1189,7 +1195,6 @@ const clearGptHighlights = () => {
     let contentHTML = '';
 
     data.forEach((item, index) => {
-      console.log(item);
       tabHTML += `<div class="tab${index === 0 ? ' active' : ''}" data-index="${index}">${item.sensitive}</div>`;
       contentHTML += `<div class="tab-content" id="tab-content-${index}" style="display: ${index === 0 ? 'block' : 'none'};">`;
 
@@ -1403,7 +1408,6 @@ const clearGptHighlights = () => {
             div._clearLastSensitiveTexts = uniqueTexts;
             const highlightedText = renderHighlightedText(currentValue, uniqueTexts);
             highlightDiv.innerHTML = highlightedText;
-            document.getElementById('highlightContent').innerHTML = highlightedText;
             addCloseButton('sgtBox');
             positionAndSizeSuggestionBox();
           } catch (error) {
@@ -1574,29 +1578,35 @@ document.addEventListener("keydown", handleGptSubmitEnter, true);
 bootstrapGptDailySummaryDiary();
 
 document.body.addEventListener('click', function(event) {
-  if (event.target.classList.contains('togglePolicy')) {
-    var policyId = event.target.getAttribute('data-id');
-    var policyContent = document.getElementById(policyId);
-    if (policyContent.style.display === "none") {
-      policyContent.style.display = "block";
-      event.target.innerText = "Collapse the text";
-      gptAttemptState.openedEvidence = true;
-    } else {
-      policyContent.style.display = "none";
-      event.target.innerText = "Refer to original text";
+  const targetElement = event.target instanceof Element
+    ? event.target
+    : event.target?.parentElement;
+  const togglePolicy = targetElement?.closest?.('.togglePolicy');
+  if (togglePolicy) {
+    const policyId = togglePolicy.getAttribute('data-id');
+    const policyContent = policyId ? document.getElementById(policyId) : null;
+    if (policyContent) {
+      const isHidden = policyContent.style.display === "none";
+      policyContent.style.display = isHidden ? "block" : "none";
+      togglePolicy.innerText = isHidden ? "Collapse the text" : "Refer to original text";
+      if (isHidden) {
+        gptAttemptState.openedEvidence = true;
+      }
     }
+    return;
   }
 
-  if (event.target.classList.contains('toggleRisk')) {
-    var riskId = event.target.getAttribute('data-id');
-    var riskContent = document.getElementById(riskId);
-    if (riskContent.style.display === "none") {
-      riskContent.style.display = "block";
-      event.target.innerText = "Collapse the text";
-      gptAttemptState.openedEvidence = true;
-    } else {
-      riskContent.style.display = "none";
-      event.target.innerText = "Detailed explanation";
+  const toggleRisk = targetElement?.closest?.('.toggleRisk');
+  if (toggleRisk) {
+    const riskId = toggleRisk.getAttribute('data-id');
+    const riskContent = riskId ? document.getElementById(riskId) : null;
+    if (riskContent) {
+      const isHidden = riskContent.style.display === "none";
+      riskContent.style.display = isHidden ? "block" : "none";
+      toggleRisk.innerText = isHidden ? "Collapse the text" : "Detailed explanation";
+      if (isHidden) {
+        gptAttemptState.openedEvidence = true;
+      }
     }
   }
 });

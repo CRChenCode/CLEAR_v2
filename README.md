@@ -21,6 +21,23 @@ Detection runs locally. Raw prompt/email text is not uploaded by the telemetry p
 3. Click `Load unpacked` and select `plugin/`
 4. Refresh ChatGPT / Gmail tabs and start using CLEAR
 
+## Build (Minify/Obfuscate)
+
+If you want to distribute a harder-to-read build:
+
+1. Install deps:
+   - `npm install`
+2. Build minified + obfuscated output:
+   - `npm run build`
+3. Load unpacked from:
+   - `plugin-dist/`
+
+Alternative commands:
+- `npm run build:plugin` (same as `npm run build`)
+- `npm run build:plugin:fast` (minified only, no obfuscation; easier debugging)
+- `npm run clean:plugin` (remove `plugin-dist/`)
+- `npm run build:plugin:fast`
+
 ## Architecture
 
 - `plugin/background.js`

@@ -40,7 +40,10 @@
   const IPV4_REGEX = /^(?:(?:25[0-5]|2[0-4]\d|[01]?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d?\d)$/;
   const HANDLE_REGEX = /^@[A-Za-z0-9_]{2,32}$/;
   const PO_BOX_REGEX = /\bP[-.\s]*O[-.\s]*BOX[-.\s]*\d+\b/i;
-  const STREET_KEYWORD_REGEX = /\b(street|st|avenue|ave|road|rd|boulevard|blvd|drive|dr|lane|ln|court|ct|way|parkway|pkwy)\b/i;
+  const STREET_KEYWORD_REGEX = /\b(street|st\.?|avenue|ave\.?|road|rd\.?|boulevard|blvd\.?|drive|dr\.?|lane|ln\.?|court|ct\.?|place|pl\.?|way|parkway|pkwy\.?|circle|cir\.?|terrace|ter\.?|trail|trl\.?|highway|hwy\.?|expressway|expy\.?|plaza|square|sq\.?)\b/i;
+  const UNIT_KEYWORD_REGEX = /\b(apt\.?|apartment|unit|suite|ste\.?|floor|fl\.?)\s*[A-Za-z0-9-]+\b/i;
+  const US_ZIP_REGEX = /\b\d{5}(?:-\d{4})?\b/;
+  const US_STATE_REGEX = /\b(AL|AK|AS|AZ|AR|CA|CO|CT|DC|DE|FL|GA|GU|HI|IA|ID|IL|IN|KS|KY|LA|MA|MD|ME|MI|MN|MO|MS|MT|NC|ND|NE|NH|NJ|NM|NV|NY|OH|OK|OR|PA|PR|RI|SC|SD|TN|TX|UT|VA|VI|VT|WA|WI|WV|WY)\b/i;
 
   function normalizeEntityType(value) {
     const normalized = String(value || "")
@@ -171,7 +174,14 @@
     if (PO_BOX_REGEX.test(value)) {
       return true;
     }
-    return /\d/.test(value) && STREET_KEYWORD_REGEX.test(value);
+    const hasNumber = /\d/.test(value);
+    const hasStreetKeyword = STREET_KEYWORD_REGEX.test(value);
+    const hasUnit = UNIT_KEYWORD_REGEX.test(value);
+    const looksLikeCityStateZip = value.includes(",") && US_STATE_REGEX.test(value) && US_ZIP_REGEX.test(value);
+    if (!hasNumber) {
+      return false;
+    }
+    return hasStreetKeyword || hasUnit || looksLikeCityStateZip;
   }
 
   function isLikelyOnlineIdentity(text) {

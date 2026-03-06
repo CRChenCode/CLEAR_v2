@@ -1,14 +1,9 @@
-// 全局变量来存储当前的高亮颜色
-let currentHighlightColor = 'yellow';
 let globalSensitiveData;
 const GEMINI_INPUT_SELECTOR = 'div[jsname="ZeIRi"][contenteditable="true"]';
 const GEMINI_SUBMIT_SELECTOR = 'button[jsname="LgbsSe"][aria-label="Submit"]';
 const GEMINI_INTERCEPT_POPUP_ID = 'clearGeminiInterceptPopup';
 const GEMINI_INTERCEPT_POPUP_COMPACT_WIDTH = 280;
 const GEMINI_INTERCEPT_POPUP_WIDTH_RATIO = 0.91;
-const GEMINI_SIDE_PANEL_WIDTH = 360;
-const GEMINI_SIDE_PANEL_RIGHT = 24;
-const GEMINI_SIDE_PANEL_TOP = 164;
 let allowNextGeminiSend = false;
 let isGeminiInterceptionRunning = false;
 const CLEAR_WARNING_COUNTER_KEY = "clearStudyWarningExposureCount";
@@ -17,6 +12,7 @@ const CLEAR_DIARY_LAST_SHOWN_KEY_PREFIX = "clearDiaryLastShownAt";
 const CLEAR_DIARY_DAILY_COUNT_KEY_PREFIX = "clearDiaryDailyPromptCount";
 const CLEAR_DIARY_COOLDOWN_MS = 5 * 60 * 1000;
 const CLEAR_DIARY_MAX_PROMPTS_PER_DAY = 10;
+const CLEAR_DAILY_SUMMARY_START_HOUR = 19;
 const CLEAR_DEFAULT_TASK_CONTEXT = "other";
 let clearGeminiDiaryModalOpen = false;
 let geminiDailyDiaryBootstrapDone = false;
@@ -138,6 +134,14 @@ function getLocalDateKey() {
   const month = String(now.getMonth() + 1).padStart(2, "0");
   const day = String(now.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+
+function getSharedDailySummaryAskedKey(dateKey = getLocalDateKey()) {
+  return `${CLEAR_DIARY_DAILY_KEY_PREFIX}:shared:${dateKey}`;
+}
+
+function canShowDailySummaryAtCurrentLocalTime() {
+  return new Date().getHours() >= CLEAR_DAILY_SUMMARY_START_HOUR;
 }
 
 function getStoredValue(key) {
@@ -327,8 +331,11 @@ function addQuestionTitle(container, title) {
 }
 
 async function maybeShowGeminiDailySummaryDiary(context = {}) {
+  if (!canShowDailySummaryAtCurrentLocalTime()) {
+    return;
+  }
   const dateKey = getLocalDateKey();
-  const askedKey = `${CLEAR_DIARY_DAILY_KEY_PREFIX}:gemini:${dateKey}`;
+  const askedKey = getSharedDailySummaryAskedKey(dateKey);
   const alreadyAsked = await getStoredValue(askedKey);
   if (alreadyAsked || !(await canShowGeminiDiaryPrompt())) {
     return;
@@ -940,56 +947,6 @@ function getGeminiInputElement() {
   return document.querySelector(GEMINI_INPUT_SELECTOR);
 }
 
-function setGeminiInputValue(inputElement, value) {
-  if (!inputElement) {
-    return;
-  }
-  inputElement.focus();
-  inputElement.textContent = value;
-  try {
-    inputElement.dispatchEvent(new InputEvent('input', { bubbles: true, data: value, inputType: 'insertText' }));
-  } catch (error) {
-    inputElement.dispatchEvent(new Event('input', { bubbles: true }));
-  }
-}
-
-function triggerGeminiSend(inputElement) {
-  if (!inputElement) {
-    return;
-  }
-  inputElement.focus();
-  const keyboardOptions = {
-    key: 'Enter',
-    code: 'Enter',
-    keyCode: 13,
-    which: 13,
-    bubbles: true,
-  };
-  inputElement.dispatchEvent(new KeyboardEvent('keydown', keyboardOptions));
-  inputElement.dispatchEvent(new KeyboardEvent('keyup', keyboardOptions));
-}
-
-function hideGeminiInput(inputElement) {
-  if (!inputElement) {
-    return;
-  }
-  if (typeof inputElement.dataset.clearOriginalDisplay === 'undefined') {
-    inputElement.dataset.clearOriginalDisplay = inputElement.style.display || '';
-  }
-  inputElement.style.display = 'none';
-}
-
-function showGeminiInput(inputElement) {
-  if (!inputElement) {
-    return;
-  }
-  if (typeof inputElement.dataset.clearOriginalDisplay !== 'undefined') {
-    inputElement.style.display = inputElement.dataset.clearOriginalDisplay;
-  } else {
-    inputElement.style.display = '';
-  }
-}
-
 function getGeminiSubmitButton() {
   return document.querySelector(GEMINI_SUBMIT_SELECTOR);
 }
@@ -1358,8 +1315,13 @@ function showGeminiInterceptPopup(anchorElement, sensitiveInfo, attemptBase, onC
       knowMoreContainer.innerHTML = '';
       knowMoreContainer.appendChild(buildGeminiKnowMoreContent(knowMoreDetailsCache, idPrefix));
       knowMoreContainer.onclick = (event) => {
-        const togglePolicy = event.target?.closest?.('.togglePolicy');
+        const targetElement = event.target instanceof Element
+          ? event.target
+          : event.target?.parentElement;
+        const togglePolicy = targetElement?.closest?.('.togglePolicy');
         if (togglePolicy) {
+          event.preventDefault();
+          event.stopPropagation();
           const policyId = togglePolicy.getAttribute('data-id');
           const policyContent = document.getElementById(policyId);
           if (policyContent) {
@@ -1368,9 +1330,12 @@ function showGeminiInterceptPopup(anchorElement, sensitiveInfo, attemptBase, onC
             togglePolicy.innerText = isHidden ? 'Collapse the text' : 'Refer to original text';
             openedEvidence = true;
           }
+          return;
         }
-        const toggleRisk = event.target?.closest?.('.toggleRisk');
+        const toggleRisk = targetElement?.closest?.('.toggleRisk');
         if (toggleRisk) {
+          event.preventDefault();
+          event.stopPropagation();
           const riskId = toggleRisk.getAttribute('data-id');
           const riskContent = document.getElementById(riskId);
           if (riskContent) {
@@ -1635,8 +1600,6 @@ function annotateSensitiveInfo(targetElement) {
   });
 }
 
-function handleClick(event) {}
-
 /**
  * Highlights sensitive information within a DOM element by wrapping it with a span element.
  * When the highlighted text is clicked, it changes its background color to orange and resets others to yellow.
@@ -1724,82 +1687,6 @@ function removeHighlight(element, sensitiveInfo) {
   element.innerHTML = innerHTML;
 }
 
-/**
- * Adds a custom input field next to the specified jsname element.
- * @param {Element} jsnameElement - The DOM element to place the input field next to.
- */
-function addMyInput(jsnameElement) {
-  const existingInput = document.getElementById('myInputField');
-  if (existingInput) {
-    const wrapper = existingInput.closest('.input-wrapper');
-    if (wrapper) {
-      wrapper.style.display = 'block';
-    }
-    existingInput.style.display = 'block';
-    return;
-  }
-
-  const inputField = document.createElement('input');
-  inputField.id = "myInputField";
-  inputField.type = 'text';
-  inputField.placeholder = 'My input field';
-  inputField.style.width = '90%';
-  inputField.style.padding = '16px';
-  inputField.style.borderRadius = '12px';
-  inputField.style.border = '0px';
-  inputField.style.backgroundColor = '#F5F7FA';
-  inputField.style.fontSize = '16px';
-  inputField.style.color = '#444';
-
-  const parentElement = jsnameElement.parentElement;
-  const wrapperDiv = document.createElement('div');
-  wrapperDiv.className = 'input-wrapper';
-  wrapperDiv.appendChild(inputField);
-
-  if (parentElement) {
-    if (jsnameElement.nextSibling) {
-      parentElement.insertBefore(wrapperDiv, jsnameElement.nextSibling);
-    } else {
-      parentElement.appendChild(wrapperDiv);
-    }
-  }
-
-  inputField.addEventListener('keypress', function(event) {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      const geminiInputElement = getGeminiInputElement();
-      if (geminiInputElement) {
-        showGeminiInput(geminiInputElement);
-        setGeminiInputValue(geminiInputElement, inputField.value);
-        hideGeminiInput(geminiInputElement);
-      }
-      const targetElement = document.querySelector('.a3s.aiL');
-      if (targetElement) {
-        annotateSensitiveInfo(targetElement).then(data => {
-          if (data && data.sensitive_info && data.sensitive_info.length > 0) {
-            showPopup(inputField, data.sensitive_info);
-          }
-        });
-      } else {
-        console.log('Target element not found');
-      }
-    }
-  });
-}
-
-/**
- * Replaces the jsname element by hiding it and adding a custom input field.
- */
-function replaceJsnameElement() {
-  const geminiInputElement = getGeminiInputElement();
-  if (geminiInputElement) {
-    hideGeminiInput(geminiInputElement);
-    addMyInput(geminiInputElement);
-  }
-}
-
-function observeDOMChanges() {}
-
 function handleGeminiInputModeTracking(event) {
   const inputElement = event.target?.closest?.(GEMINI_INPUT_SELECTOR);
   if (!inputElement) {
@@ -1842,304 +1729,6 @@ const highlightMatch = (stringA, stringB) => {
   return highlightedString;
 }
 
-/**
- * Shows a popup window with a message about sensitive information above the specified input field.
- * @param {Element} inputField - The input field element to position the popup above.
- * @param {Array} sensitiveInfo - An array of sensitive information objects.
- */
-function showPopup(inputField, sensitiveInfo) {
-  // Create popup elements
-  const popup = document.createElement('div');
-  popup.id = 'sgtBox';
-  popup.style.position = 'fixed';
-  popup.style.right = `${GEMINI_SIDE_PANEL_RIGHT}px`;
-  popup.style.top = `${GEMINI_SIDE_PANEL_TOP}px`;
-  popup.style.width = `${GEMINI_SIDE_PANEL_WIDTH}px`;
-  popup.style.maxHeight = `calc(100vh - ${GEMINI_SIDE_PANEL_TOP + 24}px)`;
-  popup.style.overflowY = 'auto';
-  popup.style.backgroundColor = '#e9e9e9';
-  popup.style.padding = '10px';
-  popup.style.border = '1px solid #ccc';
-  popup.style.borderRadius = '8px';
-  popup.style.zIndex = '999999';
-  popup.style.fontSize = '14px';
-  popup.style.boxShadow = '0 6px 16px rgba(0, 0, 0, 0.15)';
-
-  const popupText = document.createElement('p');
-  popupText.innerText = 'Sensitive information in this email:';
-  popupText.style.margin = '0';
-  popupText.style.paddingRight = '20px';
-
-  const uniqueEntityTypes = new Set();
-  sensitiveInfo.forEach(info => {
-    if (!uniqueEntityTypes.has(info.entity_type)) {
-      uniqueEntityTypes.add(info.entity_type);
-      popupText.innerHTML += ` <strong>${info.entity_type}</strong>;`;
-    }
-  });
-
-  const closeBtn = document.createElement('span');
-  closeBtn.innerHTML = '&times;';
-  closeBtn.style.position = 'absolute';
-  closeBtn.style.top = '5px';
-  closeBtn.style.right = '10px';
-  closeBtn.style.cursor = 'pointer';
-  closeBtn.addEventListener('click', () => {
-    document.body.removeChild(popup);
-    const targetElement = document.querySelector('.a3s.aiL');
-    removeHighlight(targetElement, globalSensitiveData.sensitive_info);
-  });
-
-  const buttonContainer = document.createElement('div');
-  buttonContainer.style.display = 'flex';
-  buttonContainer.style.justifyContent = 'space-between';
-
-  const knowMoreButton = document.createElement('button');
-  knowMoreButton.innerText = 'Know More...';
-  knowMoreButton.style.border = 'none';
-  knowMoreButton.style.color = 'gray';
-  knowMoreButton.style.paddingTop = '5px';
-  knowMoreButton.style.paddingLeft = '0px';
-  knowMoreButton.style.backgroundColor = 'transparent'; // Set background to transparent
-
-  const sendOutButton = document.createElement('button');
-  sendOutButton.innerText = 'Send Out';
-  sendOutButton.style.border = 'none';
-  sendOutButton.style.color = 'gray';
-  sendOutButton.style.paddingTop = '5px';
-  sendOutButton.style.backgroundColor = 'transparent'; // Set background to transparent
-
-  buttonContainer.appendChild(knowMoreButton);
-  buttonContainer.appendChild(sendOutButton);
-
-  knowMoreButton.addEventListener('mouseenter', function() {
-    this.style.color = 'black';
-  });
-
-  knowMoreButton.addEventListener('mouseleave', function() {
-    this.style.color = 'gray';
-  });
-
-  sendOutButton.addEventListener('mouseenter', function() {
-    this.style.color = 'black';
-  });
-
-  sendOutButton.addEventListener('mouseleave', function() {
-    this.style.color = 'gray';
-  });
-
-  const loader = document.createElement('div');
-  loader.className = 'myLoader';
-  loader.style.display = 'none';
-  loader.style.position = 'absolute';
-  loader.style.top = '16px';
-  loader.style.right = '22px';
-  loader.style.color = 'blue';
-
-  popup.appendChild(popupText);
-  popup.appendChild(closeBtn);
-  popup.appendChild(buttonContainer);
-  popup.appendChild(loader);
-
-  document.body.appendChild(popup);
-
-  knowMoreButton.addEventListener('click', async () => {
-    loader.style.display = 'block';
-    await fetchSensitiveInfo(sensitiveInfo);
-    const geminiInputElement = getGeminiInputElement();
-    if (geminiInputElement) {
-      hideGeminiInput(geminiInputElement);
-    }
-  });
-
-  sendOutButton.addEventListener('click', async () => {
-      const geminiInputElement = getGeminiInputElement();
-      let sgtBox = document.getElementById("sgtBox");
-      sgtBox.style.display = 'none';
-      inputField.style.display = 'none';
-
-      if (geminiInputElement) {
-          showGeminiInput(geminiInputElement);
-          setGeminiInputValue(geminiInputElement, inputField.value);
-          resizeWindowTemporarily();
-          triggerGeminiSend(geminiInputElement);
-
-          if (popup){
-            document.body.removeChild(popup);
-          }
-          const targetElement = document.querySelector('.a3s.aiL');
-          if (targetElement && globalSensitiveData?.sensitive_info) {
-            removeHighlight(targetElement, globalSensitiveData.sensitive_info);
-          }
-
-          setTimeout(() => {
-              replaceJsnameElement();
-          }, 100);
-      } else {
-          console.error('Element with jsname="ZeIRi" not found.');
-      }
-  });
-
-
-  const fetchSensitiveInfo = async (rawSensitiveInfo) => {
-    let sensitiveData = [];
-    const entityTypeCounts = countGeminiEntityTypes(rawSensitiveInfo);
-    const fetchPromises = Object.keys(entityTypeCounts).map(async (entityType) => {
-      const data = await getGeminiPresetKnowMoreData(entityType, entityTypeCounts[entityType]);
-      return {
-        sensitive: {
-          entity_type: entityType,
-          count: entityTypeCounts[entityType],
-        },
-        data,
-      };
-    });
-  
-    const results = await Promise.all(fetchPromises);
-    results.forEach(result => {
-      sensitiveData.push(result);
-    });
-    loader.style.display = 'none';
-    console.log(sensitiveData);
-    generateTabs(sensitiveData, addCloseButton);
-  };
-
-  const generateTabs = (data, addCloseButton) => {
-    const suggestionBox = document.getElementById('sgtBox');
-    let tabHTML = '<div class="tabs" style="margin-top: 20px">';
-    let contentHTML = '';
-
-    data.forEach((item, index) => {
-      console.log(item);
-      tabHTML += `<div class="tab${index === 0 ? ' active' : ''}" data-index="${index}">${item.sensitive.entity_type}</div>`;
-      contentHTML += `<div class="tab-content" id="tab-content-${index}" style="display: ${index === 0 ? 'block' : 'none'};">`;
-
-      const policyCount = Number.isFinite(Number(item?.data?.policy_match_count))
-        ? Number(item.data.policy_match_count)
-        : item.data.facts.length;
-      let cardHTML = `<div id='cards_title' style="margin-bottom: 8px;">The sensitive information <span style="background-color: orange; border-radius: 4px; padding: 2px 2px 2px 2px;"><strong>${item.sensitive.entity_type}</strong></span> appears at least <strong>${policyCount}</strong> times in the privacy policy.</div><div class="dashboard">`;
-      let cardFact = `<div class="card cardFact"><div "style="font-size: 18px;"><strong>Policy snippets</strong></div>`;
-      let cardRisk = `<div class="card cardRisk"><div "style="font-size: 18px;"><strong>Potential risks</strong></div>`;
-
-      item.data.facts.forEach((fact, factIndex) => {
-        cardFact += `
-          <strong>Data accessor:</strong> ${fact.accessor}<br/>
-          <div style="font-size: 14px;"> <strong>Reason:</strong> ${fact.reason}</div>
-          <span style="display: inline-block; vertical-align: middle;">
-            <svg width="14px" height="14px" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <path d="M6 6L18 18M18 18L18 9M18 18L9 18" stroke="#808080" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </span>
-          <a href="javascript:void(0);" class="togglePolicy" data-id="policy${index}_${factIndex}" style="color: gray; font-size: 14px; line-height: 1.5; text-decoration: none;">Refer to original text</a><br/>
-          <span class="policyContent" id="policy${index}_${factIndex}" style="display: none; color: gray; font-size: 14px; line-height: 1.5; padding-left: 20px;">
-            ${highlightMatch(fact.fact, fact.fact_match)}
-          </span>
-        `;
-      });
-      cardFact += `</div>`;
-
-      item.data.risks.forEach((risk, riskIndex) => {
-        cardRisk += `
-          <span style="background-color: red; color: white; border-radius: 4px; padding: 2px 2px 2px 2px; font-weight: bold;">${risk.risk_type}</span><br/>
-          ${risk.risk}<br/>
-          <span style="display: inline-block; vertical-align: middle;">
-            <svg width="14px" height="14px" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <path d="M6 6L18 18M18 18L18 9M18 18L9 18" stroke="#808080" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </span>
-          <a href="javascript:void(0);" class="toggleRisk" data-id="riskExp${index}_${riskIndex}" style="color: gray; font-size: 14px; line-height: 1.5; text-decoration: none;">Detailed explanation</a><br/>
-          <span class="riskContent" id="riskExp${index}_${riskIndex}" style="display: none; color: gray; font-size: 14px; line-height: 1.5; padding-left: 20px;">
-            ${risk.explanation}
-          </span>
-        `;
-      });
-      cardRisk += `</div>`;
-
-      cardHTML += cardFact + cardRisk;
-      cardHTML += '</div>';
-      contentHTML += cardHTML;
-      contentHTML += '</div>';
-    });
-
-    tabHTML += '</div>';
-    suggestionBox.innerHTML = tabHTML + contentHTML;
-
-    const tabs = document.querySelectorAll('.tab');
-    const tabContents = document.querySelectorAll('.tab-content');
-    updateHighlightColor(tabs[0].textContent.trim());
-
-    tabs.forEach(tab => {
-      tab.addEventListener('click', () => {
-        const index = tab.getAttribute('data-index');
-        const entityType = tab.textContent.trim();
-    
-        tabs.forEach(t => t.classList.remove('active'));
-        tab.classList.add('active');
-    
-        tabContents.forEach(content => {
-          content.style.display = 'none';
-        });
-        document.getElementById(`tab-content-${index}`).style.display = 'block';
-    
-        updateHighlightColor(entityType);
-      });
-    });
-
-    addCloseButton('sgtBox');
-    
-    // Create and add the return button
-    const returnButton = document.createElement('button');
-    returnButton.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather feather-arrow-left"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>`;
-    returnButton.style.position = 'absolute';
-    returnButton.style.top = '10px';
-    returnButton.style.left = '5px';
-    returnButton.style.border = 'none'; // No border for the return button
-    returnButton.style.borderRadius = '4px';
-    returnButton.style.cursor = 'pointer';
-    returnButton.style.backgroundColor = 'transparent';
-
-    returnButton.addEventListener('click', () => {
-      const suggestionBox = document.getElementById('sgtBox');
-      if (suggestionBox) {
-        suggestionBox.remove();
-      }
-
-      const inputField = document.getElementById("myInputField");
-
-      showPopup(inputField, globalSensitiveData.sensitive_info)
-    });
-
-    suggestionBox.appendChild(returnButton);
-    suggestionBox.style.position = 'fixed';
-    suggestionBox.style.right = `${GEMINI_SIDE_PANEL_RIGHT}px`;
-    suggestionBox.style.left = '';
-    suggestionBox.style.top = `${GEMINI_SIDE_PANEL_TOP}px`;
-    suggestionBox.style.width = `${GEMINI_SIDE_PANEL_WIDTH}px`;
-    suggestionBox.style.maxHeight = `calc(100vh - ${GEMINI_SIDE_PANEL_TOP + 24}px)`;
-    suggestionBox.style.overflowY = 'auto';
-  };
-
-  const addCloseButton = (id) => {
-    const suggestionBox = document.getElementById('sgtBox');
-    const sBoxDiv = document.getElementById(id);
-    const closeButton = document.createElement('button');
-    closeButton.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather feather-x"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>';
-    closeButton.style.position = 'absolute';
-    closeButton.style.top = '4px';
-    closeButton.style.right = '4px';
-    closeButton.style.border = 'none';
-    closeButton.style.background = 'transparent';
-    closeButton.style.cursor = 'pointer';
-    closeButton.style.padding = '0';
-
-    closeButton.addEventListener('click', () => {
-      suggestionBox.style.display = 'none';
-    });
-
-    sBoxDiv.appendChild(closeButton);
-  };
-}
-
 // 更新高亮颜色的函数
 function updateHighlightColor(entityType) {
   const highlightedElements = document.querySelectorAll('.highlight-sensitive');
@@ -2153,79 +1742,9 @@ function updateHighlightColor(entityType) {
   });
 }
 
-document.body.addEventListener('click', function(event) {
-  if (event.target.classList.contains('togglePolicy')) {
-    var policyId = event.target.getAttribute('data-id');
-    var policyContent = document.getElementById(policyId);
-    if (policyContent.style.display === "none") {
-      policyContent.style.display = "block";
-      event.target.innerText = "Collapse the text";
-    } else {
-      policyContent.style.display = "none";
-      event.target.innerText = "Refer to original text";
-    }
-  }
-
-  if (event.target.classList.contains('toggleRisk')) {
-    var riskId = event.target.getAttribute('data-id');
-    var riskContent = document.getElementById(riskId);
-    if (riskContent.style.display === "none") {
-      riskContent.style.display = "block";
-      event.target.innerText = "Collapse the text";
-    } else {
-      riskContent.style.display = "none";
-      event.target.innerText = "Detailed explanation";
-    }
-  }
-});
-
-
-// 保存原始窗口宽度
-const originalWidth = window.innerWidth;
-
-// 计算缩小10%后的宽度
-const reducedWidth = originalWidth * 0.9;
-
-// 创建一个缩小窗口宽度的函数
-function shrinkWindow() {
-    document.documentElement.style.width = `${reducedWidth}px`;
-}
-
-// 创建一个恢复原始窗口宽度的函数
-function restoreWindow() {
-    document.documentElement.style.width = `${originalWidth}px`;
-}
-
-// 执行缩小和恢复操作
-function resizeWindowTemporarily() {
-    shrinkWindow();
-
-    // 使用setTimeout来模拟快速复原
-    setTimeout(() => {
-        restoreWindow();
-        // 触发一次resize事件
-        window.dispatchEvent(new Event('resize'));
-    }, 100); // 100ms后恢复
-}
-
-
 // Style for loader and tabs
 const style = document.createElement('style');
 style.innerHTML = `
-  @keyframes spin {
-    0% { transform: rotate(0deg); }
-    100% { transform: rotate(360deg); }
-  }
-
-  .myLoader {
-    border: 2px solid #f3f3f3;
-    border-top: 2px solid #3498db;
-    border-radius: 50%;
-    width: 16px;
-    height: 16px;
-    animation: spin 2s linear infinite;
-  }
-
   .dashboard {
       display: grid;
       grid-template-columns: 1fr;
@@ -2250,12 +1769,6 @@ style.innerHTML = `
 
   .cardRisk {
       grid-row: 2 / 3; /* 占用第二行 */
-  }
-
-
-  #highlightContent mark {
-    background-color: orange;
-    color: transparent;
   }
 
   .tabs {
