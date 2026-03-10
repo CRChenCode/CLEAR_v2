@@ -1,3 +1,5 @@
+importScripts("vendor/pii-paladin-lite.browser.js");
+
 const CONFIG_KEY = "clearConfig";
 const AUTH_KEY = "clearAuth";
 const PARTICIPANT_ID_KEY = "clearParticipantId";
@@ -85,6 +87,25 @@ const SANITIZE_PATTERN_TYPE_MAP = {
 const ADDRESS_SUPPLEMENTAL_PATTERNS = [
   /\b\d{1,6}\s+(?:[NSEW]\.?\s+|North\s+|South\s+|East\s+|West\s+|Northeast\s+|Northwest\s+|Southeast\s+|Southwest\s+)?[A-Za-z0-9'’.-]+(?:\s+[A-Za-z0-9'’.-]+){0,5}\s+(?:street|st\.?|avenue|ave\.?|road|rd\.?|boulevard|blvd\.?|drive|dr\.?|lane|ln\.?|court|ct\.?|place|pl\.?|way|parkway|pkwy\.?|circle|cir\.?|terrace|ter\.?|trail|trl\.?|highway|hwy\.?|expressway|expy\.?|plaza|sq\.?|square)\b(?:\s*(?:#|apt\.?|apartment|unit|suite|ste\.?|floor|fl\.?)\s*[A-Za-z0-9-]+)?/gi,
   /\b\d{1,6}\s+[A-Za-z0-9'’.-]+(?:\s+[A-Za-z0-9'’.-]+){0,5}\s*,\s*[A-Za-z][A-Za-z .'-]{1,40}\s*,\s*(?:AL|AK|AS|AZ|AR|CA|CO|CT|DC|DE|FL|GA|GU|HI|IA|ID|IL|IN|KS|KY|LA|MA|MD|ME|MI|MN|MO|MS|MT|NC|ND|NE|NH|NJ|NM|NV|NY|OH|OK|OR|PA|PR|RI|SC|SD|TN|TX|UT|VA|VI|VT|WA|WI|WV|WY)\s+\d{5}(?:-\d{4})?\b/gi,
+];
+
+// Mirrors pii-paladin-lite v1.0.1 browser patterns so detection behavior stays aligned with the library.
+const PII_PALADIN_LITE_PATTERNS = [
+  { entity_type: "EMAIL", score: 0.98, regex: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b/g },
+  { entity_type: "PHONE_NUMBER", score: 0.92, regex: /(\+?1[-.\s]?)?\(?([0-9]{3})\)?[-.\s]?([0-9]{3})[-.\s]?([0-9]{4})/g },
+  { entity_type: "ID", score: 0.95, regex: /\b\d{3}-\d{2}-\d{4}\b|\b\d{9}\b/g },
+  { entity_type: "FINANCIAL_INFORMATION", score: 0.96, regex: /\b(?:4[0-9]{12}(?:[0-9]{3})?|5[1-5][0-9]{14}|3[47][0-9]{13}|3[0-9]{13}|6(?:011|5[0-9]{2})[0-9]{12})\b|\b\d{4}[-\s]?\d{4}[-\s]?\d{4}[-\s]?\d{4}\b/g },
+  { entity_type: "ONLINE_IDENTITY", score: 0.9, regex: /\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b/g },
+  { entity_type: "ONLINE_IDENTITY", score: 0.9, regex: /\bhttps?:\/\/[^\s]+/g },
+  { entity_type: "ONLINE_IDENTITY", score: 0.88, regex: /\b([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})\b/g },
+  { entity_type: "ID", score: 0.84, regex: /\b[A-Z]{1,2}[0-9]{6,8}\b/g },
+  { entity_type: "ID", score: 0.84, regex: /\b[A-Z]{1,2}[0-9]{6,9}\b/g },
+  { entity_type: "FINANCIAL_INFORMATION", score: 0.8, regex: /\b\d{8,17}\b/g },
+  { entity_type: "ID", score: 0.82, regex: /\b(0[1-9]|1[0-2])[\/\-](0[1-9]|[12]\d|3[01])[\/\-](19|20)\d{2}\b|\b(19|20)\d{2}[\/\-](0[1-9]|1[0-2])[\/\-](0[1-9]|[12]\d|3[01])\b/g },
+  { entity_type: "ADDRESS", score: 0.9, regex: /\b\d+\s+[A-Za-z\s]+(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Drive|Dr|Lane|Ln|Way|Court|Ct|Place|Pl|Circle|Cir)\b/gi },
+  { entity_type: "ADDRESS", score: 0.72, regex: /\b\d{5}(?:-\d{4})?\b/g },
+  { entity_type: "ID", score: 0.72, regex: /\b(?:Mr\.|Mrs\.|Ms\.|Dr\.|Prof\.)\s+[A-Z][a-z]+\s+[A-Z][a-z]+\b/g },
+  { entity_type: "AFFILIATION", score: 0.7, regex: /\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*\s+(?:Inc|Corp|LLC|Ltd|Company|Co|Corporation|Limited)\b/g },
 ];
 
 const POLICY_TEXTS = {
@@ -469,6 +490,138 @@ function isDisabledEntityType(value) {
 function filterOutDisabledEntityTypes(mappedHits) {
   const list = Array.isArray(mappedHits) ? mappedHits : [];
   return list.filter((item) => !isDisabledEntityType(item?.entity_type));
+}
+
+function getLineBounds(text, start, end) {
+  const source = String(text || "");
+  const safeStart = Math.max(0, Number(start) || 0);
+  const safeEnd = Math.min(source.length, Number(end) || safeStart);
+  const lineStart = Math.max(0, source.lastIndexOf("\n", Math.max(0, safeStart - 1)) + 1);
+  const nextBreak = source.indexOf("\n", safeEnd);
+  const lineEnd = nextBreak === -1 ? source.length : nextBreak;
+  return { lineStart, lineEnd };
+}
+
+function getContextWindow(text, start, end, radius = 80) {
+  const source = String(text || "");
+  const safeStart = Math.max(0, Number(start) || 0);
+  const safeEnd = Math.min(source.length, Number(end) || safeStart);
+  const windowStart = Math.max(0, safeStart - radius);
+  const windowEnd = Math.min(source.length, safeEnd + radius);
+  return source.slice(windowStart, windowEnd);
+}
+
+function looksLikeFooterOrPromoContext(text, item) {
+  const source = String(text || "");
+  const lineBounds = getLineBounds(source, item?.start, item?.end);
+  const lineText = source.slice(lineBounds.lineStart, lineBounds.lineEnd).toLowerCase();
+  const localWindow = getContextWindow(source, item?.start, item?.end, 120).toLowerCase();
+
+  const footerSignals = [
+    "unsubscribe",
+    "privacy policy",
+    "terms of service",
+    "view in browser",
+    "manage preferences",
+    "all rights reserved",
+    "copyright",
+    "customer support",
+    "customer service",
+    "contact us",
+    "support center",
+    "help center",
+    "do-not-reply",
+    "noreply",
+    "no-reply",
+  ];
+
+  const promoSignals = [
+    "sale",
+    "discount",
+    "coupon",
+    "promo",
+    "promotion",
+    "shop now",
+    "limited time",
+    "offer",
+    "store",
+    "retail",
+    "visit our",
+    "business hours",
+    "open daily",
+    "free shipping",
+    "order now",
+  ];
+
+  const businessSignals = [
+    "llc",
+    "inc",
+    "corp",
+    "company",
+    "co.",
+    "boulevard",
+    "suite",
+    "floor",
+    "plaza",
+  ];
+
+  const footerHit = footerSignals.some((signal) => lineText.includes(signal) || localWindow.includes(signal));
+  const promoHit = promoSignals.some((signal) => lineText.includes(signal) || localWindow.includes(signal));
+  const businessHit = businessSignals.some((signal) => lineText.includes(signal));
+
+  return footerHit || promoHit || businessHit;
+}
+
+function looksLikeBusinessContact(text, item) {
+  const entityType = normalizeEntityType(item?.entity_type);
+  const value = String(item?.text || "").trim().toLowerCase();
+  const lineBounds = getLineBounds(text, item?.start, item?.end);
+  const lineText = String(text || "").slice(lineBounds.lineStart, lineBounds.lineEnd).toLowerCase();
+
+  if (entityType === "EMAIL") {
+    if (
+      value.startsWith("support@") ||
+      value.startsWith("help@") ||
+      value.startsWith("info@") ||
+      value.startsWith("sales@") ||
+      value.startsWith("contact@") ||
+      value.startsWith("noreply@") ||
+      value.startsWith("no-reply@")
+    ) {
+      return true;
+    }
+  }
+
+  if (entityType === "PHONE_NUMBER" || entityType === "ADDRESS" || entityType === "EMAIL") {
+    return (
+      lineText.includes("contact us") ||
+      lineText.includes("customer support") ||
+      lineText.includes("customer service") ||
+      lineText.includes("store") ||
+      lineText.includes("shop") ||
+      lineText.includes("visit us")
+    );
+  }
+
+  return false;
+}
+
+function filterOutFooterAndPromoHits(text, mappedHits) {
+  const source = String(text || "");
+  const list = Array.isArray(mappedHits) ? mappedHits : [];
+  return list.filter((item) => {
+    const entityType = normalizeEntityType(item?.entity_type);
+    if (!["ADDRESS", "EMAIL", "PHONE_NUMBER", "AFFILIATION"].includes(entityType)) {
+      return true;
+    }
+    if (looksLikeBusinessContact(source, item)) {
+      return false;
+    }
+    if (looksLikeFooterOrPromoContext(source, item)) {
+      return false;
+    }
+    return true;
+  });
 }
 
 function extractSensitiveInfoArray(parsed) {
@@ -885,22 +1038,21 @@ async function runLocalSensitiveDetection(config, context) {
     return detectionCache.get(text);
   }
 
-  const patterns = SANITIZE_PII_DEFAULT_PATTERNS.map((pattern) => ({
-    entity_type: SANITIZE_PATTERN_TYPE_MAP[pattern.name] || "ID",
-    score: 0.9,
-    regex: pattern.regex,
-  }));
-
-  // Supplemental patterns keep compatibility for categories not covered by sanitize-pii defaults.
-  patterns.push(
+  const patterns = [
+    ...PII_PALADIN_LITE_PATTERNS,
     ...ADDRESS_SUPPLEMENTAL_PATTERNS.map((regex) => ({ entity_type: "ADDRESS", score: 0.94, regex })),
-    { entity_type: "EMAIL", score: 0.98, regex: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g },
-    { entity_type: "ID", score: 0.96, regex: /\b\d{3}-\d{2}-\d{4}\b/g }, // US SSN
-    { entity_type: "ONLINE_IDENTITY", score: 0.9, regex: /\bhttps?:\/\/[^\s/$.?#].[^\s]*\b/g }, // URL
     { entity_type: "HEALTH_INFORMATION", score: 0.75, regex: /\b(diabetes|hypertension|asthma|cancer|allergy|medical record|insurance)\b/gi },
     { entity_type: "EDUCATIONAL_RECORD", score: 0.75, regex: /\b(transcript|gpa|degree|diploma|certification|academic record)\b/gi },
     { entity_type: "AFFILIATION", score: 0.72, regex: /\b(university|college|company|inc\.?|llc|hospital|school|organization)\b/gi },
-  );
+  ];
+
+  if (globalThis.PiiPaladinLite?.stripPII) {
+    try {
+      globalThis.PiiPaladinLite.stripPII(text);
+    } catch (error) {
+      console.warn("pii-paladin-lite runtime check failed:", error);
+    }
+  }
 
   const hits = [];
   for (const pattern of patterns) {
@@ -938,7 +1090,10 @@ async function runLocalSensitiveDetection(config, context) {
     deduped.push(hit);
   }
 
-  const filtered = filterOutDisabledEntityTypes(filterOutGenericLabelHits(deduped));
+  const filtered = filterOutFooterAndPromoHits(
+    text,
+    filterOutDisabledEntityTypes(filterOutGenericLabelHits(deduped)),
+  );
   detectionCache.set(text, filtered);
   if (detectionCache.size > 100) {
     const firstKey = detectionCache.keys().next().value;

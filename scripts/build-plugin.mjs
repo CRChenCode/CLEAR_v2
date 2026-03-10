@@ -38,7 +38,8 @@ async function copyNonJsAssets(srcDir, dstDir) {
       continue;
     }
 
-    if (entry.isFile() && !entry.name.endsWith('.js')) {
+    const shouldCopyJsAsset = entry.isFile() && entry.name.endsWith('.js') && srcPath.includes(`${path.sep}vendor${path.sep}`);
+    if (entry.isFile() && (!entry.name.endsWith('.js') || shouldCopyJsAsset)) {
       await fs.copyFile(srcPath, dstPath);
     }
   }

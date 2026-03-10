@@ -45,7 +45,8 @@
     {
       "resources": [
         "data/know_more_gpt.json",
-        "data/know_more_gemini.json"
+        "data/know_more_gemini.json",
+        "vendor/pii-paladin-lite.browser.js"
       ],
       "matches": [
         "<all_urls>"
