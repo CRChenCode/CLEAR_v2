@@ -1,6 +1,16 @@
 let globalSensitiveData;
-const GEMINI_INPUT_SELECTOR = 'div[jsname="ZeIRi"][contenteditable="true"]';
-const GEMINI_SUBMIT_SELECTOR = 'button[jsname="LgbsSe"][aria-label="Submit"]';
+const GEMINI_INPUT_SELECTORS = [
+  'div[jsname="ZeIRi"][contenteditable="true"]',
+  'div[contenteditable="true"][role="textbox"]',
+  'div[contenteditable="true"][aria-label]',
+];
+const GEMINI_INPUT_SELECTOR = GEMINI_INPUT_SELECTORS.join(', ');
+const GEMINI_SUBMIT_SELECTORS = [
+  'button[jsname="LgbsSe"][aria-label="Submit"]',
+  'button[aria-label="Submit"]',
+  'button[data-testid*="submit"]',
+];
+const GEMINI_SUBMIT_SELECTOR = GEMINI_SUBMIT_SELECTORS.join(', ');
 const GEMINI_INTERCEPT_POPUP_ID = 'clearGeminiInterceptPopup';
 const GEMINI_INTERCEPT_POPUP_COMPACT_WIDTH = 280;
 const GEMINI_INTERCEPT_POPUP_WIDTH_RATIO = 0.91;
@@ -29,22 +39,38 @@ let geminiInputInteractionState = {
   pasteCount: 0,
 };
 
+function isExtensionContextAvailable() {
+  return Boolean(globalThis.chrome?.runtime?.id);
+}
+
+function isExtensionContextInvalidatedError(error) {
+  return /Extension context invalidated/i.test(String(error?.message || error || ""));
+}
+
 const invokeClearApi = (endpoint, payload) => {
   return new Promise((resolve, reject) => {
-    chrome.runtime.sendMessage(
-      { type: "clear:invoke", endpoint, payload },
-      (response) => {
-        if (chrome.runtime.lastError) {
-          reject(new Error(chrome.runtime.lastError.message));
-          return;
-        }
-        if (!response?.ok) {
-          reject(new Error(response?.error || "Unknown error from background worker"));
-          return;
-        }
-        resolve(response.data);
-      },
-    );
+    if (!isExtensionContextAvailable()) {
+      reject(new Error("Extension context invalidated"));
+      return;
+    }
+    try {
+      chrome.runtime.sendMessage(
+        { type: "clear:invoke", endpoint, payload },
+        (response) => {
+          if (chrome.runtime.lastError) {
+            reject(new Error(chrome.runtime.lastError.message));
+            return;
+          }
+          if (!response?.ok) {
+            reject(new Error(response?.error || "Unknown error from background worker"));
+            return;
+          }
+          resolve(response.data);
+        },
+      );
+    } catch (error) {
+      reject(error);
+    }
   });
 };
 
@@ -1253,7 +1279,6 @@ function getGeminiAttemptBase(triggerSource) {
     host: window.location.hostname,
     trigger_source: triggerSource,
     started_at_unix_ms: Date.now(),
-    input_mode: inferGeminiInputMode(),
   };
 }
 
@@ -1281,6 +1306,9 @@ async function loadGeminiKnowMoreConfig() {
     return geminiKnowMoreConfigCache;
   }
   try {
+    if (!isExtensionContextAvailable()) {
+      throw new Error("Extension context invalidated");
+    }
     const response = await fetch(chrome.runtime.getURL("data/know_more_gemini.json"));
     if (!response.ok) {
       throw new Error(`Failed to load Gemini preset JSON: ${response.status}`);
@@ -1288,7 +1316,9 @@ async function loadGeminiKnowMoreConfig() {
     const parsed = await response.json();
     geminiKnowMoreConfigCache = parsed && typeof parsed === "object" ? parsed : {};
   } catch (error) {
-    console.warn("Failed to load Gemini preset config JSON, using defaults:", error);
+    if (!isExtensionContextInvalidatedError(error)) {
+      console.warn("Failed to load Gemini preset config JSON, using defaults:", error);
+    }
     geminiKnowMoreConfigCache = {};
   }
   return geminiKnowMoreConfigCache;
@@ -1385,6 +1415,16 @@ function getGeminiInputElement() {
 
 function getGeminiSubmitButton() {
   return document.querySelector(GEMINI_SUBMIT_SELECTOR);
+}
+
+function isGeminiSubmitButton(button) {
+  if (!(button instanceof HTMLButtonElement)) {
+    return false;
+  }
+  if (button.matches(GEMINI_SUBMIT_SELECTOR)) {
+    return true;
+  }
+  return String(button.textContent || "").trim() === "Submit";
 }
 
 function getCurrentEmailElement() {
@@ -1529,7 +1569,7 @@ function showGeminiInterceptPopup(anchorElement, sensitiveInfo, attemptBase, onC
 
   const applyAnchoredLayout = () => {
     const rect = (composerAnchor || anchorElement || null)?.getBoundingClientRect?.() || anchorRect;
-    const gap = 8;
+    const gap = isKnowMoreView ? 8 : 20;
     const popupHeight = popup.offsetHeight || 0;
     const width = Math.min(popupWidth, window.innerWidth - 32);
     const left = rect
@@ -1563,7 +1603,6 @@ function showGeminiInterceptPopup(anchorElement, sensitiveInfo, attemptBase, onC
     popup.style.maxHeight = `${Math.max(220, preferredHeight)}px`;
     applyAnchoredLayout();
   };
-  switchToCompactView();
 
   const title = document.createElement('div');
   title.textContent = 'Sensitive information detected in this email';
@@ -1593,7 +1632,6 @@ function showGeminiInterceptPopup(anchorElement, sensitiveInfo, attemptBase, onC
     finalized = true;
 
     const beforeCounts = countEntitiesByType(sensitiveInfo);
-    const beforeTotal = sumEntityCount(beforeCounts);
     const decisionAtMs = Date.now();
     let peakCounts = mergeMaxEntityCounts(beforeCounts);
     const payload = {
@@ -1615,30 +1653,23 @@ function showGeminiInterceptPopup(anchorElement, sensitiveInfo, attemptBase, onC
       try {
         const finalSensitiveInfo = await detectCurrentGeminiSensitiveInfo();
         const afterCounts = countEntitiesByType(finalSensitiveInfo);
-        const afterTotal = sumEntityCount(afterCounts);
         peakCounts = mergeMaxEntityCounts(peakCounts, afterCounts);
-        payload.num_entities_by_type_post = afterCounts;
         payload.max_num_entities_by_type_observed = peakCounts;
         payload.max_distinct_pii_types_observed = Object.keys(peakCounts).length;
-        payload.final_risk_detected = afterTotal > 0;
-        payload.edit_after_warning = beforeTotal !== afterTotal;
-        payload.edit_delta = beforeTotal - afterTotal;
       } catch (error) {
-        payload.num_entities_by_type_post = null;
-        payload.final_risk_detected = null;
-        payload.edit_after_warning = null;
-        payload.edit_delta = null;
         payload.final_detection_error = String(error?.message || "final_detection_failed");
       }
-    } else {
-      payload.num_entities_by_type_post = null;
-      payload.final_risk_detected = null;
-      payload.edit_after_warning = null;
-      payload.edit_delta = null;
     }
 
     await logGeminiStudyAttempt(payload);
-    if (payload.warning_triggered && (payload.user_action === "cancel_warning" || payload.user_action === "continue_submit")) {
+    if (
+      payload.warning_triggered
+      && (
+        payload.user_action === "cancel_warning"
+        || payload.user_action === "continue_submit"
+        || payload.user_action === "close_popup"
+      )
+    ) {
       await showGeminiEventDiary({
         attempt_id: payload.attempt_id,
         user_action: payload.user_action,
@@ -1654,7 +1685,7 @@ function showGeminiInterceptPopup(anchorElement, sensitiveInfo, attemptBase, onC
   };
 
   closeButton.addEventListener('click', async () => {
-    await finalizeAttempt("cancel_warning", false);
+    await finalizeAttempt("close_popup", false);
     teardownGeminiInterceptPopup();
   });
 
@@ -1681,7 +1712,7 @@ function showGeminiInterceptPopup(anchorElement, sensitiveInfo, attemptBase, onC
 
   const knowMoreContainer = document.createElement('div');
   knowMoreContainer.style.display = 'none';
-  knowMoreContainer.style.maxHeight = `${Math.max(120, popupMaxHeight - 140)}px`;
+  knowMoreContainer.style.maxHeight = `${Math.max(120, window.innerHeight - 180)}px`;
   knowMoreContainer.style.overflow = 'auto';
   contentContainer.appendChild(knowMoreContainer);
 
@@ -1812,6 +1843,13 @@ function showGeminiInterceptPopup(anchorElement, sensitiveInfo, attemptBase, onC
   popup.appendChild(contentContainer);
   popup.appendChild(actions);
   document.body.appendChild(popup);
+  requestAnimationFrame(() => {
+    if (isKnowMoreView) {
+      switchToKnowMoreView();
+    } else {
+      switchToCompactView();
+    }
+  });
 }
 
 function continueGeminiSend() {
@@ -1840,10 +1878,6 @@ function runGeminiSendInterception(triggerElement, triggerSource = "submit_butto
       user_action: "submit_no_target",
       submitted: true,
       num_entities_by_type_pre: {},
-      num_entities_by_type_post: {},
-      final_risk_detected: null,
-      edit_after_warning: null,
-      edit_delta: null,
       time_to_decision_ms: null,
       decision_at_unix_ms: Date.now(),
     });
@@ -1853,13 +1887,38 @@ function runGeminiSendInterception(triggerElement, triggerSource = "submit_butto
   }
 
   isGeminiInterceptionRunning = true;
+  const highlightedSensitiveInfo = targetElement.querySelector?.('.highlight-sensitive')
+    ? (Array.isArray(globalSensitiveData?.sensitive_info) ? globalSensitiveData.sensitive_info : [])
+    : [];
+  if (highlightedSensitiveInfo.length > 0) {
+    nextWarningExposureIndex()
+      .then((warningExposureIndex) => {
+        showGeminiInterceptPopup(
+          triggerElement,
+          highlightedSensitiveInfo,
+          {
+            ...attemptBase,
+            warning_exposure_index: warningExposureIndex,
+          },
+          continueGeminiSend,
+        );
+      })
+      .finally(() => {
+        isGeminiInterceptionRunning = false;
+      });
+    return;
+  }
+
   annotateSensitiveInfo(targetElement)
     .then(async (data) => {
-      if (data?.sensitive_info?.length > 0) {
+      const effectiveSensitiveInfo = Array.isArray(data?.sensitive_info) && data.sensitive_info.length > 0
+        ? data.sensitive_info
+        : highlightedSensitiveInfo;
+      if (effectiveSensitiveInfo.length > 0) {
         const warningExposureIndex = await nextWarningExposureIndex();
         showGeminiInterceptPopup(
           triggerElement,
-          data.sensitive_info,
+          effectiveSensitiveInfo,
           {
             ...attemptBase,
             warning_exposure_index: warningExposureIndex,
@@ -1876,10 +1935,6 @@ function runGeminiSendInterception(triggerElement, triggerSource = "submit_butto
           user_action: "submit_no_warning",
           submitted: true,
           num_entities_by_type_pre: {},
-          num_entities_by_type_post: {},
-          final_risk_detected: false,
-          edit_after_warning: null,
-          edit_delta: null,
           time_to_decision_ms: null,
           decision_at_unix_ms: Date.now(),
         });
@@ -1897,10 +1952,6 @@ function runGeminiSendInterception(triggerElement, triggerSource = "submit_butto
         user_action: "submit_detection_error",
         submitted: true,
         num_entities_by_type_pre: {},
-        num_entities_by_type_post: null,
-        final_risk_detected: null,
-        edit_after_warning: null,
-        edit_delta: null,
         time_to_decision_ms: null,
         decision_at_unix_ms: Date.now(),
       });
@@ -1913,8 +1964,11 @@ function runGeminiSendInterception(triggerElement, triggerSource = "submit_butto
 }
 
 function handleGeminiSubmitClick(event) {
-  const submitButton = event.target?.closest?.(GEMINI_SUBMIT_SELECTOR);
+  const submitButton = event.target?.closest?.('button');
   if (!submitButton) {
+    return;
+  }
+  if (!isGeminiSubmitButton(submitButton)) {
     return;
   }
 
@@ -1923,9 +1977,33 @@ function handleGeminiSubmitClick(event) {
     return;
   }
 
-  const geminiInputElement = getGeminiInputElement();
-  const prompt = geminiInputElement?.textContent?.trim();
-  if (!prompt) {
+  const targetElement = getCurrentEmailElement();
+  const emailBody = targetElement?.innerText?.trim();
+  if (!emailBody) {
+    return;
+  }
+
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  runGeminiSendInterception(submitButton, "submit_button");
+}
+
+function handleGeminiSubmitPointerDown(event) {
+  const submitButton = event.target?.closest?.('button');
+  if (!submitButton) {
+    return;
+  }
+  if (!isGeminiSubmitButton(submitButton)) {
+    return;
+  }
+
+  if (allowNextGeminiSend) {
+    return;
+  }
+
+  const targetElement = getCurrentEmailElement();
+  const emailBody = targetElement?.innerText?.trim();
+  if (!emailBody) {
     return;
   }
 
@@ -1943,8 +2021,9 @@ function handleGeminiInputEnterKey(event) {
     return;
   }
 
-  const prompt = inputElement.textContent?.trim();
-  if (!prompt) {
+  const targetElement = getCurrentEmailElement();
+  const emailBody = targetElement?.innerText?.trim();
+  if (!emailBody) {
     return;
   }
 
@@ -2097,8 +2176,9 @@ function handleGeminiInputModeTracking(event) {
  * Initializes the script by adding event listeners to "Ask Gemini" buttons and observing DOM changes.
  */
 window.addEventListener('load', () => {
-  document.addEventListener('click', handleGeminiSubmitClick, true);
-  document.addEventListener('keydown', handleGeminiInputEnterKey, true);
+document.addEventListener('pointerdown', handleGeminiSubmitPointerDown, true);
+document.addEventListener('click', handleGeminiSubmitClick, true);
+document.addEventListener('keydown', handleGeminiInputEnterKey, true);
   document.addEventListener('input', handleGeminiInputModeTracking, true);
   document.addEventListener('paste', handleGeminiInputModeTracking, true);
   bootstrapGeminiDailySummaryDiary();

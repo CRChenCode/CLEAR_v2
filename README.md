@@ -73,7 +73,7 @@ Current writes under:
 
 ## Attempt-Level Fields (`study_attempts`)
 
-Both Gemini and GPT log a structured attempt record. Field dictionary:
+GPT and Gemini both log structured attempt records, but Gemini uses a smaller schema because users cannot edit flagged email-body PII inside the popup. Field dictionary:
 
 | Field | Meaning | Example |
 | --- | --- | --- |
@@ -89,18 +89,17 @@ Both Gemini and GPT log a structured attempt record. Field dictionary:
 | `know_more_clicked` | Whether user clicked Know More | `true` |
 | `opened_evidence` | Whether policy/risk detail was expanded | `false` |
 | `time_to_decision_ms` | Time from warning to decision; `null` when no warning was shown | `5450` |
-| `input_mode` | Input behavior type | `mixed` |
 | `user_action` | Final behavior label | `continue_submit` |
 | `submitted` | Whether content was eventually submitted | `true` |
 | `num_entities_by_type_pre` | Entity counts before warning action | `{"EMAIL":1,"PHONE_NUMBER":1}` |
-| `num_entities_by_type_post` | Entity counts at final submission point; `null` if final detection failed or submission was canceled | `{"EMAIL":1}` |
 | `max_num_entities_by_type_observed` | Peak per-type entity counts observed at any point during the attempt | `{"EMAIL":1,"PHONE_NUMBER":2,"ADDRESS":1}` |
 | `max_distinct_pii_types_observed` | Largest number of distinct PII types observed during the attempt | `3` |
-| `final_risk_detected` | Whether any sensitive entity remains at final point; `null` if no final submission result exists | `true` |
-| `edit_after_warning` | Whether entity count changed after warning; `null` when no warning was shown | `true` |
-| `edit_delta` | Reduction in total entity count (`before - after`); `null` when no warning was shown | `1` |
 
 Common `user_action` values: `continue_submit`, `cancel_warning`, `close_popup`, `submit_no_warning`, `submit_warning_missed`, `submit_detection_error`.
+
+GPT-only fields: `input_mode`, `num_entities_by_type_post`, `final_risk_detected`, `edit_after_warning`, `edit_delta`.
+
+Gemini omits those fields because its popup supports only decision actions (`continue` / `cancel` / `close`), not direct editing of the flagged email content.
 
 `background.js` sanitizes telemetry payload keys like `context`, `prompt`, `text`, `content`, `message` before upload.
 
