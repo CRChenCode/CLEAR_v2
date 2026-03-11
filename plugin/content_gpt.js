@@ -277,6 +277,7 @@ async function markGptDiaryPromptShown() {
 }
 
 function applyDiaryOverlayStyle(overlay) {
+  overlay.dataset.clearDiaryRoot = "true";
   overlay.style.position = "fixed";
   overlay.style.inset = "0";
   overlay.style.background = "rgba(15, 23, 42, 0.35)";
@@ -289,6 +290,7 @@ function applyDiaryOverlayStyle(overlay) {
 }
 
 function applyDiaryModalStyle(modal, widthExpression) {
+  modal.dataset.clearDiaryRoot = "true";
   modal.style.background = "#f8fafc";
   modal.style.border = "1px solid #dbe4ee";
   modal.style.borderRadius = "16px";
@@ -615,6 +617,7 @@ async function maybeShowGptDailySummaryDiary(context = {}) {
   modal.appendChild(dailyHint);
   const submitBtn = document.createElement("button");
   submitBtn.textContent = "Submit";
+  submitBtn.dataset.clearDiaryButton = "true";
   styleDiaryActions(actions, null, submitBtn);
   actions.appendChild(submitBtn);
   modal.appendChild(actions);
@@ -1161,10 +1164,13 @@ async function showGptEventDiary(context) {
   const actions = document.createElement("div");
   const backBtn = document.createElement("button");
   backBtn.textContent = "Back";
+  backBtn.dataset.clearDiaryButton = "true";
   const nextBtn = document.createElement("button");
   nextBtn.textContent = "Next";
+  nextBtn.dataset.clearDiaryButton = "true";
   const submitBtn = document.createElement("button");
   submitBtn.textContent = "Submit";
+  submitBtn.dataset.clearDiaryButton = "true";
   styleDiaryActions(actions, backBtn, submitBtn);
   backBtn.style.border = "1px solid #cbd5e1";
   backBtn.style.background = "#fff";
@@ -1344,6 +1350,9 @@ function getGptPromptTextFromElement(element) {
 
 function isGptSubmitButton(button) {
   if (!(button instanceof HTMLButtonElement)) {
+    return false;
+  }
+  if (button.dataset.clearDiaryButton === "true") {
     return false;
   }
   if (button.matches('button[data-testid="send-button"], button[aria-label*="Send"], button[data-testid*="send"]')) {
@@ -2093,6 +2102,9 @@ async function finalizeGptAttempt(
 }
 
 function handleGptSubmitClick(event) {
+  if (event.target instanceof Element && event.target.closest("[data-clear-diary-root='true']")) {
+    return;
+  }
   const submitButton = event.target?.closest?.("button");
   if (!submitButton) {
     return;
@@ -2115,6 +2127,9 @@ function handleGptSubmitForm(event) {
   if (!(form instanceof HTMLFormElement)) {
     return;
   }
+  if (form.closest("[data-clear-diary-root='true']")) {
+    return;
+  }
   if (!form.querySelector(GPT_PROMPT_QUERY)) {
     return;
   }
@@ -2129,6 +2144,9 @@ function handleGptSubmitForm(event) {
 }
 
 function handleGptSubmitEnter(event) {
+  if (event.target instanceof Element && event.target.closest("[data-clear-diary-root='true']")) {
+    return;
+  }
   const inputElement = event.target?.closest?.(GPT_PROMPT_QUERY);
   if (!inputElement) {
     return;
