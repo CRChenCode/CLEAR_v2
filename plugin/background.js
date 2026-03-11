@@ -1371,14 +1371,6 @@ async function handleGetContext(config, payload) {
   const context = String(payload?.context || "");
   const sensitiveInfo = await runLocalSensitiveDetection(config, context);
 
-  await safeWriteFirestoreEvent(config, "detections", {
-    createdAtUnixMs: Date.now(),
-    contextLength: context.length,
-    resultCount: sensitiveInfo.length,
-    entityTypes: [...new Set(sensitiveInfo.map((item) => item.entity_type))],
-    mode: "local-ollama",
-  });
-
   return {
     message: "Context received",
     sensitive_info: sensitiveInfo,
@@ -1390,16 +1382,6 @@ async function handleCheckSensitive(config, payload) {
   const policy = String(payload?.policy || "gpt").trim().toLowerCase();
 
   const result = await runCloudSensitiveAnalysis(config, sensitive, policy);
-
-  await safeWriteFirestoreEvent(config, "analyses", {
-    createdAtUnixMs: Date.now(),
-    policy,
-    sensitive,
-    model: normalizeOpenRouterModel(config?.openrouterModel),
-    factsCount: result.facts.length,
-    risksCount: result.risks.length,
-    mode: "local-ollama",
-  });
 
   return result;
 }

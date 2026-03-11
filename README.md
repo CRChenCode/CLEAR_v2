@@ -68,9 +68,8 @@ Important:
 ## Logged Collections
 
 Current writes under:
-- `users/{uid}/detections/{docId}`
-- `users/{uid}/analyses/{docId}`
 - `users/{uid}/study_attempts/{docId}`
+- `users/{uid}/study_diaries/{docId}`
 
 ## Attempt-Level Fields (`study_attempts`)
 
@@ -82,28 +81,26 @@ Both Gemini and GPT log a structured attempt record. Field dictionary:
 | `platform` | Source platform | `gpt` |
 | `host` | Page host | `chatgpt.com` |
 | `trigger_source` | How submit was triggered | `enter_key` |
-| `started_at_unix_ms` | Attempt start time (ms) | `1740645123000` |
-| `decision_at_unix_ms` | Final decision time (ms) | `1740645128450` |
+| `started_at` | Attempt start time in ISO 8601 UTC | `2025-02-27T18:32:03.000Z` |
+| `decision_at` | Final decision time in ISO 8601 UTC | `2025-02-27T18:32:08.450Z` |
 | `warning_triggered` | Whether warning appeared | `true` |
 | `warning_exposure_index` | kth warning for this participant/device | `7` |
+| `warning_missed` | Whether sensitive content was submitted without any warning being shown | `false` |
 | `know_more_clicked` | Whether user clicked Know More | `true` |
 | `opened_evidence` | Whether policy/risk detail was expanded | `false` |
-| `time_to_decision_ms` | Time from warning to decision | `5450` |
+| `time_to_decision_ms` | Time from warning to decision; `null` when no warning was shown | `5450` |
 | `input_mode` | Input behavior type | `mixed` |
-| `task_context` | Self-reported task context | `work` |
 | `user_action` | Final behavior label | `continue_submit` |
 | `submitted` | Whether content was eventually submitted | `true` |
-| `risk_types_before` | Entity types before warning action | `["EMAIL","PHONE_NUMBER"]` |
-| `risk_types_after` | Entity types at final submission point | `["EMAIL"]` |
-| `risk_types` | Final risk types (shortcut of after) | `["EMAIL"]` |
-| `num_entities_by_type_before` | Entity counts before warning action | `{"EMAIL":1,"PHONE_NUMBER":1}` |
-| `num_entities_by_type_after` | Entity counts at final submission point | `{"EMAIL":1}` |
-| `num_entities_by_type` | Final entity counts (shortcut of after) | `{"EMAIL":1}` |
-| `final_risk_detected` | Whether any sensitive entity remains at final point | `true` |
-| `edit_after_warning` | Whether entity count changed after warning | `true` |
-| `edit_delta` | Reduction in total entity count (`before - after`) | `1` |
+| `num_entities_by_type_pre` | Entity counts before warning action | `{"EMAIL":1,"PHONE_NUMBER":1}` |
+| `num_entities_by_type_post` | Entity counts at final submission point; `null` if final detection failed or submission was canceled | `{"EMAIL":1}` |
+| `max_num_entities_by_type_observed` | Peak per-type entity counts observed at any point during the attempt | `{"EMAIL":1,"PHONE_NUMBER":2,"ADDRESS":1}` |
+| `max_distinct_pii_types_observed` | Largest number of distinct PII types observed during the attempt | `3` |
+| `final_risk_detected` | Whether any sensitive entity remains at final point; `null` if no final submission result exists | `true` |
+| `edit_after_warning` | Whether entity count changed after warning; `null` when no warning was shown | `true` |
+| `edit_delta` | Reduction in total entity count (`before - after`); `null` when no warning was shown | `1` |
 
-Common `user_action` values: `continue_submit`, `cancel_warning`, `close_popup`, `submit_no_warning`, `submit_detection_error`.
+Common `user_action` values: `continue_submit`, `cancel_warning`, `close_popup`, `submit_no_warning`, `submit_warning_missed`, `submit_detection_error`.
 
 `background.js` sanitizes telemetry payload keys like `context`, `prompt`, `text`, `content`, `message` before upload.
 

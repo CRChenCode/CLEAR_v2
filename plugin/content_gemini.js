@@ -80,6 +80,17 @@ function sumEntityCount(numEntitiesByType) {
   }, 0);
 }
 
+function mergeMaxEntityCounts(...entityCountMaps) {
+  const merged = {};
+  entityCountMaps.forEach((entityCountMap) => {
+    Object.entries(entityCountMap || {}).forEach(([key, value]) => {
+      const normalizedValue = Number(value) || 0;
+      merged[key] = Math.max(merged[key] || 0, normalizedValue);
+    });
+  });
+  return merged;
+}
+
 function inferGeminiInputMode() {
   const typed = geminiInputInteractionState.typedCount;
   const pasted = geminiInputInteractionState.pasteCount;
@@ -112,11 +123,32 @@ async function nextWarningExposureIndex() {
   });
 }
 
+function toStudyAttemptTimestamp(value) {
+  const timestamp = Number(value);
+  if (!Number.isFinite(timestamp) || timestamp <= 0) {
+    return null;
+  }
+  return new Date(timestamp).toISOString();
+}
+
+function normalizeGeminiStudyAttemptPayload(attemptPayload) {
+  const payload = { ...(attemptPayload || {}) };
+  if (Object.prototype.hasOwnProperty.call(payload, "started_at_unix_ms")) {
+    payload.started_at = toStudyAttemptTimestamp(payload.started_at_unix_ms);
+    delete payload.started_at_unix_ms;
+  }
+  if (Object.prototype.hasOwnProperty.call(payload, "decision_at_unix_ms")) {
+    payload.decision_at = toStudyAttemptTimestamp(payload.decision_at_unix_ms);
+    delete payload.decision_at_unix_ms;
+  }
+  return payload;
+}
+
 async function logGeminiStudyAttempt(attemptPayload) {
   try {
     await invokeClearApi("logTelemetry", {
       subcollection: "study_attempts",
-      data: attemptPayload,
+      data: normalizeGeminiStudyAttemptPayload(attemptPayload),
     });
   } catch (error) {
     console.warn("Failed to log study attempt:", error);
@@ -496,7 +528,7 @@ async function maybeShowGeminiDailySummaryDiary(context = {}) {
     "Rephrased to be less specific",
     "Switched tools/channels",
     "Delayed asking until I could revise",
-    "Other",
+    "Other (optional text)",
   ];
   strategyOptions.forEach((option) => {
     const label = document.createElement("label");
@@ -515,7 +547,7 @@ async function maybeShowGeminiDailySummaryDiary(context = {}) {
     checkbox.value = option;
     checkbox.style.accentColor = "#0f766e";
     label.appendChild(checkbox);
-    label.appendChild(document.createTextNode(option === "Other" ? "Other (optional text)" : option));
+    label.appendChild(document.createTextNode(option));
     strategyWrap.appendChild(label);
   });
   modal.appendChild(strategyWrap);
@@ -530,34 +562,22 @@ async function maybeShowGeminiDailySummaryDiary(context = {}) {
   otherWrap.appendChild(otherInput);
   strategyWrap.appendChild(otherWrap);
 
-  const notesWrap = document.createElement("div");
-  notesWrap.style.marginTop = "10px";
-  styleDiarySection(notesWrap);
-  const notes = document.createElement("textarea");
-  notes.placeholder = "Additional detail (optional)";
-  notes.style.minHeight = "56px";
-  styleDiaryTextInput(notes);
-  notesWrap.appendChild(notes);
-  notesWrap.style.display = "none";
-  modal.appendChild(notesWrap);
   optionWrap.addEventListener("change", () => {
     const selected = getSelectedRadioValue(optionWrap, "clear-daily-summary-gemini");
     const isYes = selected === "Yes";
     strategyWrap.style.display = isYes ? "block" : "none";
-    notesWrap.style.display = isYes ? "block" : "none";
     if (!isYes) {
       [...strategyWrap.querySelectorAll('input[type="checkbox"]')].forEach((item) => {
         item.checked = false;
       });
       otherWrap.style.display = "none";
       otherInput.value = "";
-      notes.value = "";
     }
   });
   strategyWrap.addEventListener("change", () => {
     const selected = getCheckedValues(strategyWrap, "clear-daily-strategy-gemini");
-    otherWrap.style.display = selected.includes("Other") ? "block" : "none";
-    if (!selected.includes("Other")) {
+    otherWrap.style.display = selected.includes("Other (optional text)") ? "block" : "none";
+    if (!selected.includes("Other (optional text)")) {
       otherInput.value = "";
     }
   });
@@ -593,7 +613,7 @@ async function maybeShowGeminiDailySummaryDiary(context = {}) {
     dailyHint.style.display = "none";
     const strategyChanges = influenceAnswer === "Yes"
       ? getCheckedValues(strategyWrap, "clear-daily-strategy-gemini").map((item) => (
-        item === "Other" ? "Other (optional text)" : item
+        item
       ))
       : [];
     await logGeminiDiaryEntry({
@@ -603,7 +623,7 @@ async function maybeShowGeminiDailySummaryDiary(context = {}) {
       diary_date: dateKey,
       attempt_id: context.attempt_id || null,
       influence_answer: influenceAnswer,
-      note: influenceAnswer === "Yes" ? String(notes.value || "").trim() : "",
+      note: "",
       daily_strategy_changes: strategyChanges,
       daily_strategy_other_text: strategyChanges.includes("Other (optional text)")
         ? String(otherInput.value || "").trim()
@@ -662,10 +682,19 @@ async function showGeminiEventDiary(context) {
   modal.innerHTML = `<div style="font-weight: 700; font-size: 16px; margin-bottom: 6px;">Quick Diary</div>
     <div style="margin-bottom: 10px; color: #334155;">A short check-in to understand your decision around this warning.</div>`;
 
-  const detectedTypes = dedupeDiaryTypes(context.detected_types);
+  const detectedTypes = dedupeDiaryTypes(
+    Array.isArray(context.detected_types) && context.detected_types.length > 0
+      ? context.detected_types
+      : Object.keys(context.max_num_entities_by_type_observed || {}),
+  );
   const hasMultipleTypes = detectedTypes.length > 1;
   const selectedTypes = new Set(hasMultipleTypes ? [] : detectedTypes.slice(0, 1));
   const answers = {
+    q0aOwnership: "",
+    q0aOtherRelation: "",
+    q0aOtherRelationText: "",
+    q0bContext: "",
+    q0bContextOtherText: "",
     q1aByType: {},
     q1bByType: {},
     q2: "",
@@ -717,6 +746,8 @@ async function showGeminiEventDiary(context) {
     if (hasMultipleTypes) {
       steps.push({ kind: "q0" });
     }
+    steps.push({ kind: "q0a" });
+    steps.push({ kind: "q0b" });
     getActiveTypes().forEach((type) => {
       steps.push({ kind: "q1a", type });
       steps.push({ kind: "q1b", type });
@@ -795,10 +826,107 @@ async function showGeminiEventDiary(context) {
       return;
     }
 
+    if (step.kind === "q0a") {
+      const qName = "clear-diary-q0a-gemini";
+      addQuestionTitle(block, "Q0A. Whose information was included in the flagged content?");
+      buildQuestionOptions(block, qName, [
+        "My own information",
+        "Someone else's information",
+        "Both mine and someone else's",
+        "Information about an organization/company",
+        "Not sure",
+      ], answers.q0aOwnership);
+      const relationWrap = document.createElement("div");
+      relationWrap.style.display = ["Someone else's information", "Both mine and someone else's"].includes(answers.q0aOwnership) ? "block" : "none";
+      relationWrap.style.marginTop = "10px";
+      const relationName = "clear-diary-q0a-relation-gemini";
+      addQuestionTitle(relationWrap, "Who was the other person?");
+      buildQuestionOptions(relationWrap, relationName, [
+        "Family member",
+        "Friend",
+        "Coworker / colleague",
+        "Client / customer",
+        "Student / participant",
+        "Public figure",
+        "Other (optional text)",
+      ], answers.q0aOtherRelation);
+      const other = document.createElement("input");
+      other.type = "text";
+      other.placeholder = "Other (optional text)";
+      other.value = answers.q0aOtherRelationText;
+      other.style.display = answers.q0aOtherRelation === "Other (optional text)" ? "block" : "none";
+      styleDiaryTextInput(other);
+      relationWrap.appendChild(other);
+      block.appendChild(relationWrap);
+      block.addEventListener("change", () => {
+        answers.q0aOwnership = getSelectedRadioValue(block, qName);
+        const needsRelation = ["Someone else's information", "Both mine and someone else's"].includes(answers.q0aOwnership);
+        relationWrap.style.display = needsRelation ? "block" : "none";
+        if (!needsRelation) {
+          answers.q0aOtherRelation = "";
+          answers.q0aOtherRelationText = "";
+          other.value = "";
+        } else {
+          answers.q0aOtherRelation = getSelectedRadioValue(relationWrap, relationName);
+          other.style.display = answers.q0aOtherRelation === "Other (optional text)" ? "block" : "none";
+        }
+      });
+      other.addEventListener("input", () => {
+        answers.q0aOtherRelationText = String(other.value || "").trim();
+      });
+      relationWrap.addEventListener("change", () => {
+        answers.q0aOtherRelation = getSelectedRadioValue(relationWrap, relationName);
+        other.style.display = answers.q0aOtherRelation === "Other (optional text)" ? "block" : "none";
+        if (answers.q0aOtherRelation !== "Other (optional text)") {
+          answers.q0aOtherRelationText = "";
+          other.value = "";
+        }
+      });
+      return;
+    }
+
+    if (step.kind === "q0b") {
+      const qName = "clear-diary-q0b-gemini";
+      addQuestionTitle(block, "Q0B. In what context were you writing this message?");
+      buildQuestionOptions(block, qName, [
+        "Personal use",
+        "Work or professional task",
+        "School / academic task",
+        "Financial or administrative task",
+        "Health-related situation",
+        "Legal or official matter",
+        "Creative writing or brainstorming",
+        "Other (optional text)",
+      ], answers.q0bContext);
+      const other = document.createElement("input");
+      other.type = "text";
+      other.placeholder = "Other (optional text)";
+      other.value = answers.q0bContextOtherText;
+      other.style.display = answers.q0bContext === "Other (optional text)" ? "block" : "none";
+      styleDiaryTextInput(other);
+      block.appendChild(other);
+      block.addEventListener("change", () => {
+        answers.q0bContext = getSelectedRadioValue(block, qName);
+        other.style.display = answers.q0bContext === "Other (optional text)" ? "block" : "none";
+        if (answers.q0bContext !== "Other (optional text)") {
+          answers.q0bContextOtherText = "";
+          other.value = "";
+        }
+      });
+      other.addEventListener("input", () => {
+        answers.q0bContextOtherText = String(other.value || "").trim();
+      });
+      return;
+    }
+
     if (step.kind === "q1a") {
       const qName = `clear-diary-q1a-gemini-${step.type}`;
       addQuestionTitle(block, `Q1A. Before this warning appeared, were you aware that your message included ${toDiaryEntityLabel(step.type)}?`);
-      buildQuestionOptions(block, qName, ["Yes", "No", "Not sure"], answers.q1aByType[step.type] || "");
+      buildQuestionOptions(block, qName, [
+        "Yes, I knew it was included",
+        "No, I did not realize it",
+        "Not sure",
+      ], answers.q1aByType[step.type] || "");
       block.addEventListener("change", () => {
         answers.q1aByType[step.type] = getSelectedRadioValue(block, qName);
       });
@@ -940,6 +1068,27 @@ async function showGeminiEventDiary(context) {
       }
       return true;
     }
+    if (step.kind === "q0a") {
+      if (!answers.q0aOwnership) {
+        questionHint.textContent = "Please select one answer to continue.";
+        questionHint.style.display = "block";
+        return false;
+      }
+      if (
+        ["Someone else's information", "Both mine and someone else's"].includes(answers.q0aOwnership)
+        && !answers.q0aOtherRelation
+      ) {
+        questionHint.textContent = "Please answer who the other person was.";
+        questionHint.style.display = "block";
+        return false;
+      }
+      return true;
+    }
+    if (step.kind === "q0b" && !answers.q0bContext) {
+      questionHint.textContent = "Please select one answer to continue.";
+      questionHint.style.display = "block";
+      return false;
+    }
     if (step.kind === "q1a") {
       if (!answers.q1aByType[step.type]) {
         questionHint.textContent = "Please select one answer to continue.";
@@ -1072,6 +1221,11 @@ async function showGeminiEventDiary(context) {
       edit_after_warning: context.edit_after_warning ?? null,
       detected_types: detectedTypes,
       selected_information_types: hasMultipleTypes ? activeTypes : (detectedTypes.length > 0 ? [detectedTypes[0]] : []),
+      q0a_information_ownership: answers.q0aOwnership || null,
+      q0a_other_person_relation: answers.q0aOtherRelation || null,
+      q0a_other_person_other_text: answers.q0aOtherRelation === "Other (optional text)" ? answers.q0aOtherRelationText : "",
+      q0b_message_context: answers.q0bContext || null,
+      q0b_context_other_text: answers.q0bContext === "Other (optional text)" ? answers.q0bContextOtherText : "",
       q1a_awareness_by_type: awarenessByType,
       q1b_risk_eval_by_type: riskEvalByType,
       q2_handling_reason: answers.q2,
@@ -1291,7 +1445,7 @@ function buildGeminiKnowMoreContent(details, idPrefix) {
       cardFact += `
         <strong>Data accessor:</strong> ${fact.accessor}<br/>
         <div style="font-size: 14px;"><strong>Reason:</strong> ${fact.reason}</div>
-        <a href="javascript:void(0);" class="togglePolicy" data-id="${idPrefix}-policy${index}_${factIndex}" style="color: gray; font-size: 14px; line-height: 1.5; text-decoration: none;">Refer to original text</a><br/>
+        <button type="button" class="togglePolicy" data-id="${idPrefix}-policy${index}_${factIndex}" style="color: gray; font-size: 14px; line-height: 1.5; text-decoration: none; background: transparent; border: none; padding: 0; cursor: pointer;">Refer to original text</button><br/>
         <span class="policyContent" id="${idPrefix}-policy${index}_${factIndex}" style="display: none; color: gray; font-size: 14px; line-height: 1.5; padding-left: 20px;">
           ${highlightMatch(fact.fact || '', fact.fact_match || '')}
         </span>
@@ -1306,7 +1460,7 @@ function buildGeminiKnowMoreContent(details, idPrefix) {
       cardRisk += `
         <span style="background-color: red; color: white; border-radius: 4px; padding: 2px 2px 2px 2px; font-weight: bold;">${risk.risk_type}</span><br/>
         ${risk.risk}<br/>
-        <a href="javascript:void(0);" class="toggleRisk" data-id="${idPrefix}-riskExp${index}_${riskIndex}" style="color: gray; font-size: 14px; line-height: 1.5; text-decoration: none;">Detailed explanation</a><br/>
+        <button type="button" class="toggleRisk" data-id="${idPrefix}-riskExp${index}_${riskIndex}" style="color: gray; font-size: 14px; line-height: 1.5; text-decoration: none; background: transparent; border: none; padding: 0; cursor: pointer;">Detailed explanation</button><br/>
         <span class="riskContent" id="${idPrefix}-riskExp${index}_${riskIndex}" style="display: none; color: gray; font-size: 14px; line-height: 1.5; padding-left: 20px;">
           ${risk.explanation || ''}
         </span>
@@ -1362,11 +1516,6 @@ function showGeminiInterceptPopup(anchorElement, sensitiveInfo, attemptBase, onC
   const popupWidth = anchorWidth
     ? Math.max(220, Math.round(anchorWidth * GEMINI_INTERCEPT_POPUP_WIDTH_RATIO))
     : GEMINI_INTERCEPT_POPUP_COMPACT_WIDTH;
-  const anchorRight = anchorRect ? Math.max(16, window.innerWidth - anchorRect.right) : 16;
-  const anchorBottom = anchorRect ? Math.max(16, window.innerHeight - anchorRect.top + 8) : 16;
-  const popupMaxHeight = anchorRect
-    ? Math.max(220, Math.floor(anchorRect.top - 24))
-    : Math.max(220, window.innerHeight - 48);
   const popup = document.createElement('div');
   popup.id = GEMINI_INTERCEPT_POPUP_ID;
   popup.style.position = 'fixed';
@@ -1379,11 +1528,23 @@ function showGeminiInterceptPopup(anchorElement, sensitiveInfo, attemptBase, onC
   popup.style.boxShadow = '0 6px 16px rgba(0, 0, 0, 0.15)';
 
   const applyAnchoredLayout = () => {
-    popup.style.top = '';
-    popup.style.left = '';
+    const rect = (composerAnchor || anchorElement || null)?.getBoundingClientRect?.() || anchorRect;
+    const gap = 8;
+    const popupHeight = popup.offsetHeight || 0;
+    const width = Math.min(popupWidth, window.innerWidth - 32);
+    const left = rect
+      ? Math.max(16, Math.min(rect.left, window.innerWidth - width - 16))
+      : Math.max(16, window.innerWidth - width - 16);
+    const aboveTop = rect ? rect.top - popupHeight - gap : 16;
+    const belowTop = rect ? rect.bottom + gap : 16;
+    const top = aboveTop >= 16
+      ? aboveTop
+      : Math.min(Math.max(16, belowTop), Math.max(16, window.innerHeight - popupHeight - 16));
+    popup.style.right = '';
+    popup.style.bottom = '';
     popup.style.transform = '';
-    popup.style.right = `${anchorRight}px`;
-    popup.style.bottom = `${anchorBottom}px`;
+    popup.style.left = `${left}px`;
+    popup.style.top = `${top}px`;
     popup.style.width = `${popupWidth}px`;
     popup.style.maxWidth = 'calc(100vw - 32px)';
   };
@@ -1394,7 +1555,12 @@ function showGeminiInterceptPopup(anchorElement, sensitiveInfo, attemptBase, onC
   };
 
   const switchToKnowMoreView = () => {
-    popup.style.maxHeight = `${popupMaxHeight}px`;
+    const rect = (composerAnchor || anchorElement || null)?.getBoundingClientRect?.() || anchorRect;
+    const popupHeight = popup.offsetHeight || 0;
+    const spaceAbove = rect ? Math.max(0, rect.top - 24) : Math.max(220, window.innerHeight - 48);
+    const spaceBelow = rect ? Math.max(0, window.innerHeight - rect.bottom - 24) : Math.max(220, window.innerHeight - 48);
+    const preferredHeight = rect && rect.top - popupHeight - 8 >= 16 ? spaceAbove : spaceBelow;
+    popup.style.maxHeight = `${Math.max(220, preferredHeight)}px`;
     applyAnchoredLayout();
   };
   switchToCompactView();
@@ -1420,36 +1586,6 @@ function showGeminiInterceptPopup(anchorElement, sensitiveInfo, attemptBase, onC
   closeButton.style.cursor = 'pointer';
   closeButton.style.fontSize = '18px';
   closeButton.style.lineHeight = '1';
-  const taskContextWrapper = document.createElement('div');
-  taskContextWrapper.style.display = 'flex';
-  taskContextWrapper.style.alignItems = 'center';
-  taskContextWrapper.style.gap = '8px';
-  taskContextWrapper.style.marginBottom = '10px';
-
-  const taskContextLabel = document.createElement('label');
-  taskContextLabel.textContent = 'Task context:';
-  taskContextLabel.style.fontSize = '12px';
-  taskContextLabel.style.color = '#444';
-  taskContextLabel.style.flex = '0 0 auto';
-
-  const taskContextSelect = document.createElement('select');
-  taskContextSelect.style.flex = '1 1 auto';
-  taskContextSelect.style.fontSize = '12px';
-  taskContextSelect.style.padding = '4px 6px';
-  taskContextSelect.style.border = '1px solid #bbb';
-  taskContextSelect.style.borderRadius = '4px';
-  ["work", "personal", "finance", "health", "other"].forEach((value) => {
-    const option = document.createElement('option');
-    option.value = value;
-    option.textContent = value.charAt(0).toUpperCase() + value.slice(1);
-    if (value === CLEAR_DEFAULT_TASK_CONTEXT) {
-      option.selected = true;
-    }
-    taskContextSelect.appendChild(option);
-  });
-  taskContextWrapper.appendChild(taskContextLabel);
-  taskContextWrapper.appendChild(taskContextSelect);
-
   const finalizeAttempt = async (userAction, submitted) => {
     if (finalized) {
       return;
@@ -1459,21 +1595,20 @@ function showGeminiInterceptPopup(anchorElement, sensitiveInfo, attemptBase, onC
     const beforeCounts = countEntitiesByType(sensitiveInfo);
     const beforeTotal = sumEntityCount(beforeCounts);
     const decisionAtMs = Date.now();
+    let peakCounts = mergeMaxEntityCounts(beforeCounts);
     const payload = {
       ...attemptBase,
       warning_triggered: true,
       warning_exposure_index: attemptBase.warning_exposure_index || null,
       know_more_clicked: knowMoreClicked,
       opened_evidence: openedEvidence,
-      task_context: taskContextSelect.value || CLEAR_DEFAULT_TASK_CONTEXT,
       user_action: userAction,
       submitted,
-      risk_types_before: listRiskTypes(sensitiveInfo),
-      risk_types_pre: listRiskTypes(sensitiveInfo),
-      num_entities_by_type_before: beforeCounts,
       num_entities_by_type_pre: beforeCounts,
       time_to_decision_ms: Math.max(0, decisionAtMs - warningShownAtMs),
       decision_at_unix_ms: decisionAtMs,
+      max_num_entities_by_type_observed: peakCounts,
+      max_distinct_pii_types_observed: Object.keys(peakCounts).length,
     };
 
     if (submitted) {
@@ -1481,34 +1616,22 @@ function showGeminiInterceptPopup(anchorElement, sensitiveInfo, attemptBase, onC
         const finalSensitiveInfo = await detectCurrentGeminiSensitiveInfo();
         const afterCounts = countEntitiesByType(finalSensitiveInfo);
         const afterTotal = sumEntityCount(afterCounts);
-        payload.risk_types = listRiskTypes(finalSensitiveInfo);
-        payload.risk_types_after = payload.risk_types;
-        payload.risk_types_post = payload.risk_types;
-        payload.num_entities_by_type = afterCounts;
-        payload.num_entities_by_type_after = afterCounts;
+        peakCounts = mergeMaxEntityCounts(peakCounts, afterCounts);
         payload.num_entities_by_type_post = afterCounts;
+        payload.max_num_entities_by_type_observed = peakCounts;
+        payload.max_distinct_pii_types_observed = Object.keys(peakCounts).length;
         payload.final_risk_detected = afterTotal > 0;
         payload.edit_after_warning = beforeTotal !== afterTotal;
         payload.edit_delta = beforeTotal - afterTotal;
       } catch (error) {
-        payload.risk_types = listRiskTypes(sensitiveInfo);
-        payload.risk_types_after = [];
-        payload.risk_types_post = [];
-        payload.num_entities_by_type = {};
-        payload.num_entities_by_type_after = {};
-        payload.num_entities_by_type_post = {};
+        payload.num_entities_by_type_post = null;
         payload.final_risk_detected = null;
         payload.edit_after_warning = null;
         payload.edit_delta = null;
         payload.final_detection_error = String(error?.message || "final_detection_failed");
       }
     } else {
-      payload.risk_types = listRiskTypes(sensitiveInfo);
-      payload.num_entities_by_type = beforeCounts;
-      payload.num_entities_by_type_after = null;
       payload.num_entities_by_type_post = null;
-      payload.risk_types_after = null;
-      payload.risk_types_post = null;
       payload.final_risk_detected = null;
       payload.edit_after_warning = null;
       payload.edit_delta = null;
@@ -1520,7 +1643,8 @@ function showGeminiInterceptPopup(anchorElement, sensitiveInfo, attemptBase, onC
         attempt_id: payload.attempt_id,
         user_action: payload.user_action,
         edit_after_warning: payload.edit_after_warning,
-        detected_types: payload.risk_types_before || [],
+        detected_types: Object.keys(payload.max_num_entities_by_type_observed || {}),
+        max_num_entities_by_type_observed: payload.max_num_entities_by_type_observed || {},
         ask_addon_know_more: knowMoreClicked,
         ask_addon_evidence: openedEvidence,
       });
@@ -1553,7 +1677,6 @@ function showGeminiInterceptPopup(anchorElement, sensitiveInfo, attemptBase, onC
   const contentContainer = document.createElement('div');
   const summaryContainer = document.createElement('div');
   summaryContainer.appendChild(details);
-  summaryContainer.appendChild(taskContextWrapper);
   contentContainer.appendChild(summaryContainer);
 
   const knowMoreContainer = document.createElement('div');
@@ -1714,21 +1837,14 @@ function runGeminiSendInterception(triggerElement, triggerSource = "submit_butto
       warning_exposure_index: null,
       know_more_clicked: false,
       opened_evidence: false,
-      task_context: CLEAR_DEFAULT_TASK_CONTEXT,
       user_action: "submit_no_target",
       submitted: true,
-      risk_types: [],
-      risk_types_pre: [],
-      risk_types_post: [],
-      num_entities_by_type: {},
       num_entities_by_type_pre: {},
       num_entities_by_type_post: {},
-      num_entities_by_type_before: {},
-      num_entities_by_type_after: {},
-      final_risk_detected: false,
-      edit_after_warning: false,
-      edit_delta: 0,
-      time_to_decision_ms: 0,
+      final_risk_detected: null,
+      edit_after_warning: null,
+      edit_delta: null,
+      time_to_decision_ms: null,
       decision_at_unix_ms: Date.now(),
     });
     resetGeminiInputModeTracking();
@@ -1757,21 +1873,14 @@ function runGeminiSendInterception(triggerElement, triggerSource = "submit_butto
           warning_exposure_index: null,
           know_more_clicked: false,
           opened_evidence: false,
-          task_context: CLEAR_DEFAULT_TASK_CONTEXT,
           user_action: "submit_no_warning",
           submitted: true,
-          risk_types: [],
-          risk_types_pre: [],
-          risk_types_post: [],
-          num_entities_by_type: {},
           num_entities_by_type_pre: {},
           num_entities_by_type_post: {},
-          num_entities_by_type_before: {},
-          num_entities_by_type_after: {},
           final_risk_detected: false,
-          edit_after_warning: false,
-          edit_delta: 0,
-          time_to_decision_ms: 0,
+          edit_after_warning: null,
+          edit_delta: null,
+          time_to_decision_ms: null,
           decision_at_unix_ms: Date.now(),
         });
         resetGeminiInputModeTracking();
@@ -1785,21 +1894,14 @@ function runGeminiSendInterception(triggerElement, triggerSource = "submit_butto
         warning_exposure_index: null,
         know_more_clicked: false,
         opened_evidence: false,
-        task_context: CLEAR_DEFAULT_TASK_CONTEXT,
         user_action: "submit_detection_error",
         submitted: true,
-        risk_types: [],
-        risk_types_pre: [],
-        risk_types_post: [],
-        num_entities_by_type: {},
         num_entities_by_type_pre: {},
-        num_entities_by_type_post: {},
-        num_entities_by_type_before: {},
-        num_entities_by_type_after: {},
+        num_entities_by_type_post: null,
         final_risk_detected: null,
         edit_after_warning: null,
         edit_delta: null,
-        time_to_decision_ms: 0,
+        time_to_decision_ms: null,
         decision_at_unix_ms: Date.now(),
       });
       resetGeminiInputModeTracking();

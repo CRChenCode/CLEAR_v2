@@ -1,19 +1,35 @@
+function isExtensionContextAvailable() {
+  return Boolean(globalThis.chrome?.runtime?.id);
+}
+
+function isExtensionContextInvalidatedError(error) {
+  return /Extension context invalidated/i.test(String(error?.message || error || ""));
+}
+
 const invokeClearApi = (endpoint, payload) => {
   return new Promise((resolve, reject) => {
-    chrome.runtime.sendMessage(
-      { type: "clear:invoke", endpoint, payload },
-      (response) => {
-        if (chrome.runtime.lastError) {
-          reject(new Error(chrome.runtime.lastError.message));
-          return;
-        }
-        if (!response?.ok) {
-          reject(new Error(response?.error || "Unknown error from background worker"));
-          return;
-        }
-        resolve(response.data);
-      },
-    );
+    if (!isExtensionContextAvailable()) {
+      reject(new Error("Extension context invalidated"));
+      return;
+    }
+    try {
+      chrome.runtime.sendMessage(
+        { type: "clear:invoke", endpoint, payload },
+        (response) => {
+          if (chrome.runtime.lastError) {
+            reject(new Error(chrome.runtime.lastError.message));
+            return;
+          }
+          if (!response?.ok) {
+            reject(new Error(response?.error || "Unknown error from background worker"));
+            return;
+          }
+          resolve(response.data);
+        },
+      );
+    } catch (error) {
+      reject(error);
+    }
   });
 };
 
@@ -66,6 +82,17 @@ function sumEntityCount(entityCountByType) {
   return Object.values(entityCountByType || {}).reduce((sum, value) => sum + (Number(value) || 0), 0);
 }
 
+function mergeMaxEntityCounts(...entityCountMaps) {
+  const merged = {};
+  entityCountMaps.forEach((entityCountMap) => {
+    Object.entries(entityCountMap || {}).forEach(([key, value]) => {
+      const normalizedValue = Number(value) || 0;
+      merged[key] = Math.max(merged[key] || 0, normalizedValue);
+    });
+  });
+  return merged;
+}
+
 function inferInputModeFromCounts(typedCount, pasteCount) {
   if (typedCount > 0 && pasteCount > 0) {
     return "mixed";
@@ -90,9 +117,10 @@ function createEmptyGptAttemptState() {
     openedEvidence: false,
     taskContext: GPT_DEFAULT_TASK_CONTEXT,
     beforeCounts: {},
-    beforeRiskTypes: [],
+    peakCounts: {},
     typedCount: 0,
     pasteCount: 0,
+    lastPromptText: "",
     diaryShown: false,
   };
 }
@@ -119,11 +147,32 @@ async function nextWarningExposureIndex() {
   });
 }
 
+function toStudyAttemptTimestamp(value) {
+  const timestamp = Number(value);
+  if (!Number.isFinite(timestamp) || timestamp <= 0) {
+    return null;
+  }
+  return new Date(timestamp).toISOString();
+}
+
+function normalizeGptStudyAttemptPayload(attemptPayload) {
+  const payload = { ...(attemptPayload || {}) };
+  if (Object.prototype.hasOwnProperty.call(payload, "started_at_unix_ms")) {
+    payload.started_at = toStudyAttemptTimestamp(payload.started_at_unix_ms);
+    delete payload.started_at_unix_ms;
+  }
+  if (Object.prototype.hasOwnProperty.call(payload, "decision_at_unix_ms")) {
+    payload.decision_at = toStudyAttemptTimestamp(payload.decision_at_unix_ms);
+    delete payload.decision_at_unix_ms;
+  }
+  return payload;
+}
+
 async function logGptStudyAttempt(attemptPayload) {
   try {
     await invokeClearApi("logTelemetry", {
       subcollection: "study_attempts",
-      data: attemptPayload,
+      data: normalizeGptStudyAttemptPayload(attemptPayload),
     });
   } catch (error) {
     console.warn("Failed to log GPT study attempt:", error);
@@ -503,7 +552,7 @@ async function maybeShowGptDailySummaryDiary(context = {}) {
     "Rephrased to be less specific",
     "Switched tools/channels",
     "Delayed asking until I could revise",
-    "Other",
+    "Other (optional text)",
   ];
   strategyOptions.forEach((option) => {
     const label = document.createElement("label");
@@ -522,7 +571,7 @@ async function maybeShowGptDailySummaryDiary(context = {}) {
     checkbox.value = option;
     checkbox.style.accentColor = "#0f766e";
     label.appendChild(checkbox);
-    label.appendChild(document.createTextNode(option === "Other" ? "Other (optional text)" : option));
+    label.appendChild(document.createTextNode(option));
     strategyWrap.appendChild(label);
   });
   modal.appendChild(strategyWrap);
@@ -537,34 +586,22 @@ async function maybeShowGptDailySummaryDiary(context = {}) {
   otherWrap.appendChild(otherInput);
   strategyWrap.appendChild(otherWrap);
 
-  const notesWrap = document.createElement("div");
-  notesWrap.style.marginTop = "10px";
-  styleDiarySection(notesWrap);
-  const notes = document.createElement("textarea");
-  notes.placeholder = "Additional detail (optional)";
-  notes.style.minHeight = "56px";
-  styleDiaryTextInput(notes);
-  notesWrap.appendChild(notes);
-  notesWrap.style.display = "none";
-  modal.appendChild(notesWrap);
   optionWrap.addEventListener("change", () => {
     const selected = getSelectedRadioValue(optionWrap, "clear-daily-summary");
     const isYes = selected === "Yes";
     strategyWrap.style.display = isYes ? "block" : "none";
-    notesWrap.style.display = isYes ? "block" : "none";
     if (!isYes) {
       [...strategyWrap.querySelectorAll('input[type="checkbox"]')].forEach((item) => {
         item.checked = false;
       });
       otherWrap.style.display = "none";
       otherInput.value = "";
-      notes.value = "";
     }
   });
   strategyWrap.addEventListener("change", () => {
     const selected = getCheckedValues(strategyWrap, "clear-daily-strategy");
-    otherWrap.style.display = selected.includes("Other") ? "block" : "none";
-    if (!selected.includes("Other")) {
+    otherWrap.style.display = selected.includes("Other (optional text)") ? "block" : "none";
+    if (!selected.includes("Other (optional text)")) {
       otherInput.value = "";
     }
   });
@@ -600,7 +637,7 @@ async function maybeShowGptDailySummaryDiary(context = {}) {
     dailyHint.style.display = "none";
     const strategyChanges = influenceAnswer === "Yes"
       ? getCheckedValues(strategyWrap, "clear-daily-strategy").map((item) => (
-        item === "Other" ? "Other (optional text)" : item
+        item
       ))
       : [];
     await logGptDiaryEntry({
@@ -610,7 +647,7 @@ async function maybeShowGptDailySummaryDiary(context = {}) {
       diary_date: dateKey,
       attempt_id: context.attempt_id || null,
       influence_answer: influenceAnswer,
-      note: influenceAnswer === "Yes" ? String(notes.value || "").trim() : "",
+      note: "",
       daily_strategy_changes: strategyChanges,
       daily_strategy_other_text: strategyChanges.includes("Other (optional text)")
         ? String(otherInput.value || "").trim()
@@ -669,10 +706,19 @@ async function showGptEventDiary(context) {
   modal.innerHTML = `<div style="font-weight: 700; font-size: 16px; margin-bottom: 6px;">Quick Diary</div>
     <div style="margin-bottom: 10px; color: #334155;">A short check-in to understand your decision around this warning.</div>`;
 
-  const detectedTypes = dedupeDiaryTypes(context.detected_types);
+  const detectedTypes = dedupeDiaryTypes(
+    Array.isArray(context.detected_types) && context.detected_types.length > 0
+      ? context.detected_types
+      : Object.keys(context.max_num_entities_by_type_observed || {}),
+  );
   const hasMultipleTypes = detectedTypes.length > 1;
   const selectedTypes = new Set(hasMultipleTypes ? [] : detectedTypes.slice(0, 1));
   const answers = {
+    q0aOwnership: "",
+    q0aOtherRelation: "",
+    q0aOtherRelationText: "",
+    q0bContext: "",
+    q0bContextOtherText: "",
     q1aByType: {},
     q1bByType: {},
     q2: "",
@@ -724,6 +770,8 @@ async function showGptEventDiary(context) {
     if (hasMultipleTypes) {
       steps.push({ kind: "q0" });
     }
+    steps.push({ kind: "q0a" });
+    steps.push({ kind: "q0b" });
     getActiveTypes().forEach((type) => {
       steps.push({ kind: "q1a", type });
       steps.push({ kind: "q1b", type });
@@ -802,10 +850,107 @@ async function showGptEventDiary(context) {
       return;
     }
 
+    if (step.kind === "q0a") {
+      const qName = "clear-diary-q0a";
+      addQuestionTitle(block, "Q0A. Whose information was included in the flagged content?");
+      buildQuestionOptions(block, qName, [
+        "My own information",
+        "Someone else's information",
+        "Both mine and someone else's",
+        "Information about an organization/company",
+        "Not sure",
+      ], answers.q0aOwnership);
+      const relationWrap = document.createElement("div");
+      relationWrap.style.display = ["Someone else's information", "Both mine and someone else's"].includes(answers.q0aOwnership) ? "block" : "none";
+      relationWrap.style.marginTop = "10px";
+      const relationName = "clear-diary-q0a-relation";
+      addQuestionTitle(relationWrap, "Who was the other person?");
+      buildQuestionOptions(relationWrap, relationName, [
+        "Family member",
+        "Friend",
+        "Coworker / colleague",
+        "Client / customer",
+        "Student / participant",
+        "Public figure",
+        "Other (optional text)",
+      ], answers.q0aOtherRelation);
+      const other = document.createElement("input");
+      other.type = "text";
+      other.placeholder = "Other (optional text)";
+      other.value = answers.q0aOtherRelationText;
+      other.style.display = answers.q0aOtherRelation === "Other (optional text)" ? "block" : "none";
+      styleDiaryTextInput(other);
+      relationWrap.appendChild(other);
+      block.appendChild(relationWrap);
+      block.addEventListener("change", () => {
+        answers.q0aOwnership = getSelectedRadioValue(block, qName);
+        const needsRelation = ["Someone else's information", "Both mine and someone else's"].includes(answers.q0aOwnership);
+        relationWrap.style.display = needsRelation ? "block" : "none";
+        if (!needsRelation) {
+          answers.q0aOtherRelation = "";
+          answers.q0aOtherRelationText = "";
+          other.value = "";
+        } else {
+          answers.q0aOtherRelation = getSelectedRadioValue(relationWrap, relationName);
+          other.style.display = answers.q0aOtherRelation === "Other (optional text)" ? "block" : "none";
+        }
+      });
+      other.addEventListener("input", () => {
+        answers.q0aOtherRelationText = String(other.value || "").trim();
+      });
+      relationWrap.addEventListener("change", () => {
+        answers.q0aOtherRelation = getSelectedRadioValue(relationWrap, relationName);
+        other.style.display = answers.q0aOtherRelation === "Other (optional text)" ? "block" : "none";
+        if (answers.q0aOtherRelation !== "Other (optional text)") {
+          answers.q0aOtherRelationText = "";
+          other.value = "";
+        }
+      });
+      return;
+    }
+
+    if (step.kind === "q0b") {
+      const qName = "clear-diary-q0b";
+      addQuestionTitle(block, "Q0B. In what context were you writing this message?");
+      buildQuestionOptions(block, qName, [
+        "Personal use",
+        "Work or professional task",
+        "School / academic task",
+        "Financial or administrative task",
+        "Health-related situation",
+        "Legal or official matter",
+        "Creative writing or brainstorming",
+        "Other (optional text)",
+      ], answers.q0bContext);
+      const other = document.createElement("input");
+      other.type = "text";
+      other.placeholder = "Other (optional text)";
+      other.value = answers.q0bContextOtherText;
+      other.style.display = answers.q0bContext === "Other (optional text)" ? "block" : "none";
+      styleDiaryTextInput(other);
+      block.appendChild(other);
+      block.addEventListener("change", () => {
+        answers.q0bContext = getSelectedRadioValue(block, qName);
+        other.style.display = answers.q0bContext === "Other (optional text)" ? "block" : "none";
+        if (answers.q0bContext !== "Other (optional text)") {
+          answers.q0bContextOtherText = "";
+          other.value = "";
+        }
+      });
+      other.addEventListener("input", () => {
+        answers.q0bContextOtherText = String(other.value || "").trim();
+      });
+      return;
+    }
+
     if (step.kind === "q1a") {
       const qName = `clear-diary-q1a-${step.type}`;
       addQuestionTitle(block, `Q1A. Before this warning appeared, were you aware that your message included ${toDiaryEntityLabel(step.type)}?`);
-      buildQuestionOptions(block, qName, ["Yes", "No", "Not sure"], answers.q1aByType[step.type] || "");
+      buildQuestionOptions(block, qName, [
+        "Yes, I knew it was included",
+        "No, I did not realize it",
+        "Not sure",
+      ], answers.q1aByType[step.type] || "");
       block.addEventListener("change", () => {
         answers.q1aByType[step.type] = getSelectedRadioValue(block, qName);
       });
@@ -947,6 +1092,27 @@ async function showGptEventDiary(context) {
       }
       return true;
     }
+    if (step.kind === "q0a") {
+      if (!answers.q0aOwnership) {
+        questionHint.textContent = "Please select one answer to continue.";
+        questionHint.style.display = "block";
+        return false;
+      }
+      if (
+        ["Someone else's information", "Both mine and someone else's"].includes(answers.q0aOwnership)
+        && !answers.q0aOtherRelation
+      ) {
+        questionHint.textContent = "Please answer who the other person was.";
+        questionHint.style.display = "block";
+        return false;
+      }
+      return true;
+    }
+    if (step.kind === "q0b" && !answers.q0bContext) {
+      questionHint.textContent = "Please select one answer to continue.";
+      questionHint.style.display = "block";
+      return false;
+    }
     if (step.kind === "q1a") {
       if (!answers.q1aByType[step.type]) {
         questionHint.textContent = "Please select one answer to continue.";
@@ -1079,6 +1245,11 @@ async function showGptEventDiary(context) {
       edit_after_warning: context.edit_after_warning ?? null,
       detected_types: detectedTypes,
       selected_information_types: hasMultipleTypes ? activeTypes : (detectedTypes.length > 0 ? [detectedTypes[0]] : []),
+      q0a_information_ownership: answers.q0aOwnership || null,
+      q0a_other_person_relation: answers.q0aOtherRelation || null,
+      q0a_other_person_other_text: answers.q0aOtherRelation === "Other (optional text)" ? answers.q0aOtherRelationText : "",
+      q0b_message_context: answers.q0bContext || null,
+      q0b_context_other_text: answers.q0bContext === "Other (optional text)" ? answers.q0bContextOtherText : "",
       q1a_awareness_by_type: awarenessByType,
       q1b_risk_eval_by_type: riskEvalByType,
       q2_handling_reason: answers.q2,
@@ -1108,12 +1279,78 @@ async function detectGptSensitiveInfo(text) {
   return runDetectionPipeline(context, detection?.sensitive_info);
 }
 
+const GPT_PROMPT_SELECTORS = [
+  "#prompt-textarea",
+  "[data-testid='prompt-textarea']",
+  "form div[contenteditable='true'][role='textbox']",
+  "main div[contenteditable='true'][role='textbox']",
+  "article[data-testid^='conversation-turn-'] textarea",
+];
+
+const GPT_PROMPT_QUERY = GPT_PROMPT_SELECTORS.join(", ");
+
+function getGptEditableText(element) {
+  if (element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement) {
+    return element.value || "";
+  }
+  if (element instanceof HTMLElement) {
+    return element.innerText || element.textContent || "";
+  }
+  return "";
+}
+
+function isVisibleElement(element) {
+  if (!(element instanceof HTMLElement)) {
+    return false;
+  }
+  const rect = element.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0;
+}
+
+function getGptPromptElements() {
+  const seen = new Set();
+  const elements = [];
+  GPT_PROMPT_SELECTORS.forEach((selector) => {
+    document.querySelectorAll(selector).forEach((element) => {
+      if (!seen.has(element)) {
+        seen.add(element);
+        elements.push(element);
+      }
+    });
+  });
+  return elements;
+}
+
 function getGptPromptElement() {
-  return document.querySelector("#prompt-textarea");
+  return getGptPromptElements().find((element) => isVisibleElement(element)) || null;
 }
 
 function getGptPromptText() {
-  return getGptPromptElement()?.innerText || "";
+  const promptElement = getGptPromptElement();
+  return getGptEditableText(promptElement);
+}
+
+function getGptPromptTextFromElement(element) {
+  if (!(element instanceof Element)) {
+    return "";
+  }
+  const scope = element.closest("form, article[data-testid^='conversation-turn-']");
+  const scopedPrompt = scope?.querySelector?.(GPT_PROMPT_QUERY);
+  if (scopedPrompt instanceof HTMLElement) {
+    return getGptEditableText(scopedPrompt);
+  }
+  return "";
+}
+
+function isGptSubmitButton(button) {
+  if (!(button instanceof HTMLButtonElement)) {
+    return false;
+  }
+  if (button.matches('button[data-testid="send-button"], button[aria-label*="Send"], button[data-testid*="send"]')) {
+    return true;
+  }
+  const label = String(button.textContent || "").trim();
+  return label === "Send" && Boolean(button.closest("article[data-testid^='conversation-turn-']"));
 }
 
 const GPT_DEFAULT_KNOW_MORE_CONFIG = {
@@ -1130,6 +1367,9 @@ async function loadGptKnowMoreConfig() {
     return gptKnowMoreConfigCache;
   }
   try {
+    if (!isExtensionContextAvailable()) {
+      throw new Error("Extension context invalidated");
+    }
     const response = await fetch(chrome.runtime.getURL("data/know_more_gpt.json"));
     if (!response.ok) {
       throw new Error(`Failed to load GPT preset JSON: ${response.status}`);
@@ -1137,7 +1377,9 @@ async function loadGptKnowMoreConfig() {
     const parsed = await response.json();
     gptKnowMoreConfigCache = parsed && typeof parsed === "object" ? parsed : {};
   } catch (error) {
-    console.warn("Failed to load GPT preset config JSON, using defaults:", error);
+    if (!isExtensionContextInvalidatedError(error)) {
+      console.warn("Failed to load GPT preset config JSON, using defaults:", error);
+    }
     gptKnowMoreConfigCache = {};
   }
   return gptKnowMoreConfigCache;
@@ -1314,7 +1556,7 @@ const renderHighlightedText = (rawValue, sensitiveTexts = []) => {
 };
 
 const clearGptHighlights = () => {
-  const promptEl = document.querySelector("#prompt-textarea");
+  const promptEl = getGptPromptElement();
   if (promptEl) {
     promptEl._clearLastSensitiveTexts = [];
     promptEl._clearLastRequestedText = "";
@@ -1325,6 +1567,15 @@ const clearGptHighlights = () => {
     highlightDiv.innerHTML = "";
   }
 };
+
+function hideGptSuggestionBox() {
+  const suggestionBox = document.getElementById("sgtBox");
+  if (suggestionBox) {
+    suggestionBox.style.display = "none";
+  }
+  sensitiveData = [];
+  clearGptHighlights();
+}
 
 {
   const addCloseButton = (id) => {
@@ -1345,25 +1596,16 @@ const clearGptHighlights = () => {
     closeButton.style.padding = '0';
 
     closeButton.addEventListener('click', async () => {
-      suggestionBox.style.display = 'none';
-      sensitiveData = [];
-      clearGptHighlights();
       if (gptAttemptState.warningTriggered) {
-        gptAttemptState.warningDismissedByUser = true;
-        if (!gptAttemptState.diaryShown) {
-          const shown = await showGptEventDiary({
-            attempt_id: gptAttemptState.attemptId,
-            user_action: "close_popup",
-            edit_after_warning: null,
-            detected_types: gptAttemptState.beforeRiskTypes,
-            ask_addon_know_more: gptAttemptState.knowMoreClicked,
-            ask_addon_evidence: gptAttemptState.openedEvidence,
-          });
-          if (shown) {
-            gptAttemptState.diaryShown = true;
-          }
-        }
+        hideGptSuggestionBox();
+        await finalizeGptAttempt("popup_close", {
+          promptTextOverride: gptAttemptState.lastPromptText || getGptPromptText(),
+          submitted: false,
+          userActionOverride: "close_popup",
+        });
+        return;
       }
+      hideGptSuggestionBox();
     });
 
     sBoxDiv.appendChild(closeButton);
@@ -1400,32 +1642,6 @@ const clearGptHighlights = () => {
     suggestionButton.style.color = 'gray';
 
     actionsDiv.appendChild(suggestionButton);
-
-    let taskContextSelect = document.getElementById('clearTaskContextSelect');
-    if (!taskContextSelect) {
-      taskContextSelect = document.createElement('select');
-      taskContextSelect.id = 'clearTaskContextSelect';
-      taskContextSelect.style.marginRight = 'auto';
-      taskContextSelect.style.fontSize = '12px';
-      taskContextSelect.style.padding = '3px 6px';
-      taskContextSelect.style.border = '1px solid #bbb';
-      taskContextSelect.style.borderRadius = '4px';
-      ["work", "personal", "finance", "health", "other"].forEach((value) => {
-        const option = document.createElement('option');
-        option.value = value;
-        option.textContent = value.charAt(0).toUpperCase() + value.slice(1);
-        if (value === gptAttemptState.taskContext) {
-          option.selected = true;
-        }
-        taskContextSelect.appendChild(option);
-      });
-      taskContextSelect.addEventListener('change', () => {
-        gptAttemptState.taskContext = taskContextSelect.value || GPT_DEFAULT_TASK_CONTEXT;
-      });
-      actionsDiv.appendChild(taskContextSelect);
-    } else {
-      taskContextSelect.value = gptAttemptState.taskContext || GPT_DEFAULT_TASK_CONTEXT;
-    }
 
     suggestionButton.addEventListener('mouseenter', function() {
       this.style.color = 'black';
@@ -1494,7 +1710,7 @@ const clearGptHighlights = () => {
               <path d="M6 6L18 18M18 18L18 9M18 18L9 18" stroke="#808080" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
           </span>
-          <a href="javascript:void(0);" class="togglePolicy" data-id="policy${index}_${factIndex}" style="color: gray; font-size: 14px; line-height: 1.5; text-decoration: none;">Refer to original text</a><br/>
+          <button type="button" class="togglePolicy" data-id="policy${index}_${factIndex}" style="color: gray; font-size: 14px; line-height: 1.5; text-decoration: none; background: transparent; border: none; padding: 0; cursor: pointer;">Refer to original text</button><br/>
           <span class="policyContent" id="policy${index}_${factIndex}" style="display: none; color: gray; font-size: 14px; line-height: 1.5; padding-left: 20px;">
             ${highlightMatch(fact.fact, fact.fact_match)}
           </span>
@@ -1511,7 +1727,7 @@ const clearGptHighlights = () => {
               <path d="M6 6L18 18M18 18L18 9M18 18L9 18" stroke="#808080" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
           </span>
-          <a href="javascript:void(0);" class="toggleRisk" data-id="riskExp${index}_${riskIndex}" style="color: gray; font-size: 14px; line-height: 1.5; text-decoration: none;">Detailed explanation</a><br/>
+          <button type="button" class="toggleRisk" data-id="riskExp${index}_${riskIndex}" style="color: gray; font-size: 14px; line-height: 1.5; text-decoration: none; background: transparent; border: none; padding: 0; cursor: pointer;">Detailed explanation</button><br/>
           <span class="riskContent" id="riskExp${index}_${riskIndex}" style="display: none; color: gray; font-size: 14px; line-height: 1.5; padding-left: 20px;">
             ${risk.explanation}
           </span>
@@ -1552,6 +1768,7 @@ const clearGptHighlights = () => {
       return;
     }
     div.dataset.clearBound = "1";
+    const supportsHighlightOverlay = !(div instanceof HTMLTextAreaElement);
 
     let suggestionBox;
     if (!document.getElementById('sgtBox')) {
@@ -1573,8 +1790,18 @@ const clearGptHighlights = () => {
 
     const positionAndSizeSuggestionBox = () => {
       const rect = div.getBoundingClientRect();
+      const popupHeight = suggestionBox.offsetHeight || 0;
+      const gap = 8;
+      const aboveTop = rect.top - popupHeight - gap;
+      const belowTop = rect.bottom + gap;
+      const viewportTop = window.scrollY;
+      const viewportBottom = window.scrollY + window.innerHeight;
+      const desiredTop = aboveTop >= 0
+        ? window.scrollY + aboveTop
+        : window.scrollY + belowTop;
+      const maxTop = Math.max(viewportTop, viewportBottom - popupHeight - gap);
       suggestionBox.style.width = `${rect.width}px`;
-      suggestionBox.style.top = `${window.scrollY + rect.top - suggestionBox.offsetHeight}px`;
+      suggestionBox.style.top = `${Math.max(viewportTop + gap, Math.min(desiredTop, maxTop))}px`;
       suggestionBox.style.left = `${window.scrollX + rect.left}px`;
     };
 
@@ -1586,13 +1813,14 @@ const clearGptHighlights = () => {
 
     div.addEventListener('input', (inputEvent) => {
       markGptAttemptStarted();
+      gptAttemptState.lastPromptText = getGptEditableText(div);
       const inputType = String(inputEvent?.inputType || "");
       if (inputType.startsWith("insert") && inputType !== "insertFromPaste") {
         gptAttemptState.typedCount += 1;
       }
 
-      let highlightDiv;
-      if (!document.getElementById('highlightContent')) {
+      let highlightDiv = null;
+      if (supportsHighlightOverlay && !document.getElementById('highlightContent')) {
         highlightDiv = document.createElement('div');
         highlightDiv.setAttribute('id', 'highlightContent');
         highlightDiv.style.position = 'absolute';
@@ -1611,36 +1839,42 @@ const clearGptHighlights = () => {
         const container = div.parentNode;
         container.style.position = 'relative';
         container.appendChild(highlightDiv);
-      } else {
+      } else if (supportsHighlightOverlay) {
         highlightDiv = document.getElementById('highlightContent');
       }
 
-      const computedStyles = window.getComputedStyle(div);
-      highlightDiv.style.padding = computedStyles.padding;
-      highlightDiv.style.fontFamily = computedStyles.fontFamily;
-      highlightDiv.style.fontSize = computedStyles.fontSize;
-      highlightDiv.style.fontWeight = computedStyles.fontWeight;
-      highlightDiv.style.lineHeight = computedStyles.lineHeight;
-      highlightDiv.style.letterSpacing = computedStyles.letterSpacing;
-      highlightDiv.style.textIndent = computedStyles.textIndent;
-      highlightDiv.style.textTransform = computedStyles.textTransform;
-      highlightDiv.style.borderRadius = computedStyles.borderRadius;
+      if (highlightDiv) {
+        const computedStyles = window.getComputedStyle(div);
+        highlightDiv.style.padding = computedStyles.padding;
+        highlightDiv.style.fontFamily = computedStyles.fontFamily;
+        highlightDiv.style.fontSize = computedStyles.fontSize;
+        highlightDiv.style.fontWeight = computedStyles.fontWeight;
+        highlightDiv.style.lineHeight = computedStyles.lineHeight;
+        highlightDiv.style.letterSpacing = computedStyles.letterSpacing;
+        highlightDiv.style.textIndent = computedStyles.textIndent;
+        highlightDiv.style.textTransform = computedStyles.textTransform;
+        highlightDiv.style.borderRadius = computedStyles.borderRadius;
+      }
 
       if (div._clearDetectionTimer) {
         clearTimeout(div._clearDetectionTimer);
       }
       div._clearDetectionTimer = setTimeout(async () => {
-        const value = div.innerText;
+        const value = getGptEditableText(div);
         const previousSensitiveTexts = Array.isArray(div._clearLastSensitiveTexts)
           ? div._clearLastSensitiveTexts
           : [];
         // Repaint immediately with previous detections so unchanged PII highlights stay stable while typing.
-        highlightDiv.innerHTML = renderHighlightedText(value, previousSensitiveTexts);
+        if (highlightDiv) {
+          highlightDiv.innerHTML = renderHighlightedText(value, previousSensitiveTexts);
+        }
 
         if (!value.trim()) {
           suggestionBox.style.display = 'none';
           div._clearLastSensitiveTexts = [];
-          highlightDiv.innerHTML = '';
+          if (highlightDiv) {
+            highlightDiv.innerHTML = '';
+          }
           resetGptAttemptState();
           return;
         }
@@ -1668,13 +1902,16 @@ const clearGptHighlights = () => {
               entityType,
               count: entityTypeCounts[entityType],
             }));
+            gptAttemptState.peakCounts = mergeMaxEntityCounts(
+              gptAttemptState.peakCounts,
+              entityTypeCounts,
+            );
 
             if (sensitiveSummary.length > 0) {
               if (!gptAttemptState.warningTriggered) {
                 gptAttemptState.warningTriggered = true;
                 gptAttemptState.warningShownAtUnixMs = Date.now();
                 gptAttemptState.beforeCounts = { ...entityTypeCounts };
-                gptAttemptState.beforeRiskTypes = [...detectedSensitiveInfo];
               }
               suggestionBox.innerHTML = `<div id="suggestionBox">You input sensitive information: <strong>${detectedSensitiveInfo.join(', ')}</strong></div>`;
               addButton(suggestionBox, sensitiveSummary, positionAndSizeSuggestionBox, addCloseButton);
@@ -1686,14 +1923,18 @@ const clearGptHighlights = () => {
             const uniqueTexts = [...new Set(sensitiveInfo.map((item) => item.text).filter(Boolean))]
               .sort((a, b) => b.length - a.length);
             div._clearLastSensitiveTexts = uniqueTexts;
-            const highlightedText = renderHighlightedText(currentValue, uniqueTexts);
-            highlightDiv.innerHTML = highlightedText;
+            if (highlightDiv) {
+              const highlightedText = renderHighlightedText(currentValue, uniqueTexts);
+              highlightDiv.innerHTML = highlightedText;
+            }
             addCloseButton('sgtBox');
             positionAndSizeSuggestionBox();
           } catch (error) {
             suggestionBox.innerHTML = `<div id="suggestionBox">Local PII detection failed: <strong>${(error?.message || 'Unknown error').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</strong></div>`;
             suggestionBox.style.display = 'block';
-            highlightDiv.innerHTML = renderHighlightedText(currentValue, previousSensitiveTexts);
+            if (highlightDiv) {
+              highlightDiv.innerHTML = renderHighlightedText(currentValue, previousSensitiveTexts);
+            }
             addCloseButton('sgtBox');
             positionAndSizeSuggestionBox();
           } finally {
@@ -1715,53 +1956,44 @@ const clearGptHighlights = () => {
     }
   };
 
-  document.querySelectorAll("#prompt-textarea").forEach(bindPromptDiv);
+  getGptPromptElements().forEach(bindPromptDiv);
 
   const observer = new MutationObserver(() => {
-    document.querySelectorAll("#prompt-textarea").forEach(bindPromptDiv);
+    getGptPromptElements().forEach(bindPromptDiv);
   });
   observer.observe(document.body, { childList: true, subtree: true });
 }
 
-async function logGptSubmissionAttempt(triggerSource) {
+async function finalizeGptAttempt(
+  triggerSource,
+  {
+    promptTextOverride = "",
+    submitted = true,
+    userActionOverride = null,
+  } = {},
+) {
   if (gptSubmitLoggingInFlight) {
     return;
   }
 
-  const promptText = String(getGptPromptText() || "").trim();
-  if (!promptText) {
+  const promptText = String(
+    promptTextOverride || getGptPromptText() || gptAttemptState.lastPromptText || "",
+  ).trim();
+  const warningTriggered = Boolean(gptAttemptState.warningTriggered);
+  const beforeCounts = gptAttemptState.beforeCounts || {};
+  const peakCounts = gptAttemptState.peakCounts || {};
+  if (!promptText && !warningTriggered) {
     return;
   }
 
   gptSubmitLoggingInFlight = true;
   markGptAttemptStarted();
   const decisionAtUnixMs = Date.now();
+  const warningExposureIndex = warningTriggered ? await nextWarningExposureIndex() : null;
   try {
-    const finalSensitiveInfo = await detectGptSensitiveInfo(promptText);
-    const afterCounts = countEntitiesByType(finalSensitiveInfo);
-    const riskTypesAfter = listRiskTypes(finalSensitiveInfo);
-    const afterTotal = sumEntityCount(afterCounts);
-
-    let warningTriggered = Boolean(gptAttemptState.warningTriggered);
-    let beforeCounts = gptAttemptState.beforeCounts || {};
-    let riskTypesBefore = gptAttemptState.beforeRiskTypes || [];
-
-    if (!warningTriggered && afterTotal > 0) {
-      warningTriggered = true;
-      beforeCounts = afterCounts;
-      riskTypesBefore = riskTypesAfter;
-    }
-
     const beforeTotal = sumEntityCount(beforeCounts);
     const inputMode = inferInputModeFromCounts(gptAttemptState.typedCount, gptAttemptState.pasteCount);
-    const warningExposureIndex = warningTriggered ? await nextWarningExposureIndex() : null;
-
-    let userAction = "submit_no_warning";
-    if (warningTriggered) {
-      userAction = gptAttemptState.warningDismissedByUser ? "close_popup" : "continue_submit";
-    }
-
-    const attemptPayload = {
+    let attemptPayload = {
       attempt_id: gptAttemptState.attemptId,
       platform: "gpt",
       host: window.location.hostname,
@@ -1770,30 +2002,60 @@ async function logGptSubmissionAttempt(triggerSource) {
       decision_at_unix_ms: decisionAtUnixMs,
       warning_triggered: warningTriggered,
       warning_exposure_index: warningExposureIndex,
+      warning_missed: null,
       know_more_clicked: Boolean(gptAttemptState.knowMoreClicked),
       opened_evidence: Boolean(gptAttemptState.openedEvidence),
       time_to_decision_ms: warningTriggered
         ? Math.max(0, decisionAtUnixMs - Number(gptAttemptState.warningShownAtUnixMs || gptAttemptState.startedAtUnixMs || decisionAtUnixMs))
-        : 0,
-      risk_types_before: riskTypesBefore,
-      risk_types_pre: riskTypesBefore,
-      risk_types_after: riskTypesAfter,
-      risk_types_post: riskTypesAfter,
-      risk_types: riskTypesAfter,
-      num_entities_by_type_before: beforeCounts,
+        : null,
       num_entities_by_type_pre: beforeCounts,
-      num_entities_by_type_after: afterCounts,
-      num_entities_by_type_post: afterCounts,
-      num_entities_by_type: afterCounts,
-      final_risk_detected: afterTotal > 0,
-      edit_after_warning: warningTriggered ? beforeTotal !== afterTotal : false,
-      edit_delta: warningTriggered ? beforeTotal - afterTotal : 0,
-      user_action: userAction,
+      num_entities_by_type_post: null,
+      max_num_entities_by_type_observed: peakCounts,
+      max_distinct_pii_types_observed: Object.keys(peakCounts).length,
+      final_risk_detected: null,
+      edit_after_warning: null,
+      edit_delta: null,
+      user_action: userActionOverride || (warningTriggered ? "continue_submit" : "submit_no_warning"),
       input_mode: inputMode,
-      task_context: gptAttemptState.taskContext || GPT_DEFAULT_TASK_CONTEXT,
-      submitted: true,
+      submitted,
     };
+
+    if (submitted) {
+      const finalSensitiveInfo = await detectGptSensitiveInfo(promptText);
+      const afterCounts = countEntitiesByType(finalSensitiveInfo);
+      const afterTotal = sumEntityCount(afterCounts);
+      const warningMissed = !warningTriggered && afterTotal > 0;
+
+      attemptPayload = {
+        ...attemptPayload,
+        warning_missed: warningMissed,
+        num_entities_by_type_post: afterCounts,
+        max_num_entities_by_type_observed: mergeMaxEntityCounts(peakCounts, beforeCounts, afterCounts),
+        max_distinct_pii_types_observed: Object.keys(
+          mergeMaxEntityCounts(peakCounts, beforeCounts, afterCounts),
+        ).length,
+        final_risk_detected: afterTotal > 0,
+        edit_after_warning: warningTriggered ? beforeTotal !== afterTotal : null,
+        edit_delta: warningTriggered ? beforeTotal - afterTotal : null,
+        user_action: userActionOverride || (warningMissed ? "submit_warning_missed" : attemptPayload.user_action),
+      };
+    }
+
     await logGptStudyAttempt(attemptPayload);
+    if (warningTriggered && attemptPayload.user_action === "close_popup" && !gptAttemptState.diaryShown) {
+      const shown = await showGptEventDiary({
+        attempt_id: attemptPayload.attempt_id,
+        user_action: attemptPayload.user_action,
+        edit_after_warning: attemptPayload.edit_after_warning,
+        detected_types: Object.keys(attemptPayload.max_num_entities_by_type_observed || {}),
+        max_num_entities_by_type_observed: attemptPayload.max_num_entities_by_type_observed || {},
+        ask_addon_know_more: attemptPayload.know_more_clicked,
+        ask_addon_evidence: attemptPayload.opened_evidence,
+      });
+      if (shown) {
+        gptAttemptState.diaryShown = true;
+      }
+    }
   } catch (error) {
     const errorPayload = {
       attempt_id: gptAttemptState.attemptId,
@@ -1802,29 +2064,25 @@ async function logGptSubmissionAttempt(triggerSource) {
       trigger_source: triggerSource,
       started_at_unix_ms: gptAttemptState.startedAtUnixMs,
       decision_at_unix_ms: decisionAtUnixMs,
-      warning_triggered: Boolean(gptAttemptState.warningTriggered),
-      warning_exposure_index: null,
+      warning_triggered: warningTriggered,
+      warning_exposure_index: warningExposureIndex,
+      warning_missed: null,
       know_more_clicked: Boolean(gptAttemptState.knowMoreClicked),
       opened_evidence: Boolean(gptAttemptState.openedEvidence),
-      time_to_decision_ms: 0,
-      risk_types_before: gptAttemptState.beforeRiskTypes || [],
-      risk_types_pre: gptAttemptState.beforeRiskTypes || [],
-      risk_types_after: [],
-      risk_types_post: [],
-      risk_types: [],
-      num_entities_by_type_before: gptAttemptState.beforeCounts || {},
-      num_entities_by_type_pre: gptAttemptState.beforeCounts || {},
-      num_entities_by_type_after: {},
-      num_entities_by_type_post: {},
-      num_entities_by_type: {},
+      time_to_decision_ms: warningTriggered
+        ? Math.max(0, decisionAtUnixMs - Number(gptAttemptState.warningShownAtUnixMs || gptAttemptState.startedAtUnixMs || decisionAtUnixMs))
+        : null,
+      num_entities_by_type_pre: beforeCounts,
+      num_entities_by_type_post: null,
+      max_num_entities_by_type_observed: peakCounts,
+      max_distinct_pii_types_observed: Object.keys(peakCounts).length,
       final_risk_detected: null,
       edit_after_warning: null,
       edit_delta: null,
-      user_action: "submit_detection_error",
+      user_action: submitted ? "submit_detection_error" : (userActionOverride || "close_popup"),
       input_mode: inferInputModeFromCounts(gptAttemptState.typedCount, gptAttemptState.pasteCount),
-      task_context: gptAttemptState.taskContext || GPT_DEFAULT_TASK_CONTEXT,
-      submitted: true,
-      final_detection_error: String(error?.message || "submit_detection_error"),
+      submitted,
+      final_detection_error: String(error?.message || (submitted ? "submit_detection_error" : "finalize_attempt_error")),
     };
     await logGptStudyAttempt(errorPayload);
   } finally {
@@ -1835,25 +2093,61 @@ async function logGptSubmissionAttempt(triggerSource) {
 }
 
 function handleGptSubmitClick(event) {
-  const submitButton = event.target?.closest?.('button[data-testid="send-button"], button[aria-label="Send prompt"]');
+  const submitButton = event.target?.closest?.("button");
   if (!submitButton) {
     return;
   }
-  logGptSubmissionAttempt("submit_button");
+  if (!isGptSubmitButton(submitButton)) {
+    return;
+  }
+  if (gptAttemptState.warningTriggered) {
+    hideGptSuggestionBox();
+  }
+  finalizeGptAttempt("submit_button", {
+    promptTextOverride: getGptPromptTextFromElement(submitButton),
+    submitted: true,
+    userActionOverride: gptAttemptState.warningTriggered ? "continue_submit" : null,
+  });
+}
+
+function handleGptSubmitForm(event) {
+  const form = event.target;
+  if (!(form instanceof HTMLFormElement)) {
+    return;
+  }
+  if (!form.querySelector(GPT_PROMPT_QUERY)) {
+    return;
+  }
+  if (gptAttemptState.warningTriggered) {
+    hideGptSuggestionBox();
+  }
+  finalizeGptAttempt("form_submit", {
+    promptTextOverride: getGptPromptTextFromElement(form),
+    submitted: true,
+    userActionOverride: gptAttemptState.warningTriggered ? "continue_submit" : null,
+  });
 }
 
 function handleGptSubmitEnter(event) {
-  const inputElement = event.target?.closest?.("#prompt-textarea");
+  const inputElement = event.target?.closest?.(GPT_PROMPT_QUERY);
   if (!inputElement) {
     return;
   }
   if (event.key !== "Enter" || event.shiftKey || event.isComposing) {
     return;
   }
-  logGptSubmissionAttempt("enter_key");
+  if (gptAttemptState.warningTriggered) {
+    hideGptSuggestionBox();
+  }
+  finalizeGptAttempt("enter_key", {
+    promptTextOverride: getGptPromptTextFromElement(inputElement),
+    submitted: true,
+    userActionOverride: gptAttemptState.warningTriggered ? "continue_submit" : null,
+  });
 }
 
 document.addEventListener("click", handleGptSubmitClick, true);
+document.addEventListener("submit", handleGptSubmitForm, true);
 document.addEventListener("keydown", handleGptSubmitEnter, true);
 bootstrapGptDailySummaryDiary();
 bootstrapGptParticipantIdPrompt();
