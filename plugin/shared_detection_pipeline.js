@@ -39,6 +39,7 @@
   const URL_REGEX = /^https?:\/\/[^\s]+$/i;
   const IPV4_REGEX = /^(?:(?:25[0-5]|2[0-4]\d|[01]?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d?\d)$/;
   const HANDLE_REGEX = /^@[A-Za-z0-9_]{2,32}$/;
+  const URL_SENSITIVE_PARAM_REGEX = /^(?:access_token|api_key|apikey|auth|code|email|id|key|session|sig|signature|state|token|uid|user|username|jwt|refresh_token)$/i;
   const PO_BOX_REGEX = /\bP[-.\s]*O[-.\s]*BOX[-.\s]*\d+\b/i;
   const STREET_KEYWORD_REGEX = /\b(street|st\.?|avenue|ave\.?|road|rd\.?|boulevard|blvd\.?|drive|dr\.?|lane|ln\.?|court|ct\.?|place|pl\.?|way|parkway|pkwy\.?|circle|cir\.?|terrace|ter\.?|trail|trl\.?|highway|hwy\.?|expressway|expy\.?|plaza|square|sq\.?)\b/i;
   const UNIT_KEYWORD_REGEX = /\b(apt\.?|apartment|unit|suite|ste\.?|floor|fl\.?)\s*[A-Za-z0-9-]+\b/i;
@@ -184,12 +185,84 @@
     return hasStreetKeyword || hasUnit || looksLikeCityStateZip;
   }
 
+  function stripTrailingUrlPunctuation(text) {
+    return String(text || "").trim().replace(/[),.;!?]+$/, "");
+  }
+
+  function isOpaqueToken(value) {
+    const token = String(value || "").trim();
+    if (token.length < 16) {
+      return false;
+    }
+    return /[A-Za-z]/.test(token) && /\d/.test(token) && /^[A-Za-z0-9._~%-]+$/.test(token);
+  }
+
+  function isPrivateIpv4Host(hostname) {
+    if (!IPV4_REGEX.test(hostname)) {
+      return false;
+    }
+    const parts = hostname.split(".").map((part) => Number(part));
+    return (
+      parts[0] === 10 ||
+      parts[0] === 127 ||
+      (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) ||
+      (parts[0] === 192 && parts[1] === 168)
+    );
+  }
+
+  function isLikelySensitiveUrl(text) {
+    const candidate = stripTrailingUrlPunctuation(text);
+    if (!URL_REGEX.test(candidate)) {
+      return false;
+    }
+
+    let parsed;
+    try {
+      parsed = new URL(candidate);
+    } catch (error) {
+      return false;
+    }
+
+    if (parsed.username || parsed.password) {
+      return true;
+    }
+
+    const hostname = String(parsed.hostname || "").toLowerCase();
+    if (!hostname) {
+      return false;
+    }
+    if (hostname === "localhost" || isPrivateIpv4Host(hostname) || IPV4_REGEX.test(hostname)) {
+      return true;
+    }
+
+    for (const [key, value] of parsed.searchParams.entries()) {
+      if (URL_SENSITIVE_PARAM_REGEX.test(key)) {
+        return true;
+      }
+      if (EMAIL_REGEX.test(value) || HANDLE_REGEX.test(value) || isOpaqueToken(value)) {
+        return true;
+      }
+    }
+
+    const pathSegments = parsed.pathname
+      .split("/")
+      .map((segment) => segment.trim())
+      .filter(Boolean);
+    return pathSegments.some((segment) => {
+      const decoded = decodeURIComponent(segment);
+      return EMAIL_REGEX.test(decoded) || HANDLE_REGEX.test(`@${decoded}`) || isOpaqueToken(decoded);
+    });
+  }
+
   function isLikelyOnlineIdentity(text) {
     const value = String(text || "").trim();
     if (!value) {
       return false;
     }
-    return URL_REGEX.test(value) || IPV4_REGEX.test(value) || HANDLE_REGEX.test(value);
+    if (IPV4_REGEX.test(value) || HANDLE_REGEX.test(value)) {
+      return true;
+    }
+    return isLikelySensitiveUrl(value);
   }
 
   function passesRuleValidation(item) {

@@ -279,6 +279,7 @@ async function markGeminiDiaryPromptShown() {
 }
 
 function applyDiaryOverlayStyle(overlay) {
+  overlay.dataset.clearDiaryRoot = "true";
   overlay.style.position = "fixed";
   overlay.style.inset = "0";
   overlay.style.background = "rgba(15, 23, 42, 0.35)";
@@ -291,6 +292,7 @@ function applyDiaryOverlayStyle(overlay) {
 }
 
 function applyDiaryModalStyle(modal, widthExpression) {
+  modal.dataset.clearDiaryRoot = "true";
   modal.style.background = "#f8fafc";
   modal.style.border = "1px solid #dbe4ee";
   modal.style.borderRadius = "16px";
@@ -617,6 +619,7 @@ async function maybeShowGeminiDailySummaryDiary(context = {}) {
   modal.appendChild(dailyHint);
   const submitBtn = document.createElement("button");
   submitBtn.textContent = "Submit";
+  submitBtn.dataset.clearDiaryButton = "true";
   styleDiaryActions(actions, null, submitBtn);
   actions.appendChild(submitBtn);
   modal.appendChild(actions);
@@ -1163,10 +1166,13 @@ async function showGeminiEventDiary(context) {
   const actions = document.createElement("div");
   const backBtn = document.createElement("button");
   backBtn.textContent = "Back";
+  backBtn.dataset.clearDiaryButton = "true";
   const nextBtn = document.createElement("button");
   nextBtn.textContent = "Next";
+  nextBtn.dataset.clearDiaryButton = "true";
   const submitBtn = document.createElement("button");
   submitBtn.textContent = "Submit";
+  submitBtn.dataset.clearDiaryButton = "true";
   styleDiaryActions(actions, backBtn, submitBtn);
   backBtn.style.border = "1px solid #cbd5e1";
   backBtn.style.background = "#fff";
@@ -1287,9 +1293,12 @@ async function detectCurrentGeminiSensitiveInfo() {
   if (!targetElement) {
     return [];
   }
-  const context = targetElement.innerText;
+  const context = getGeminiEmailText(targetElement);
   const data = await invokeClearApi("getContext", { context });
-  return runDetectionPipeline(context, data?.sensitive_info);
+  return filterGeminiEmailSensitiveInfo(
+    context,
+    runDetectionPipeline(context, data?.sensitive_info),
+  );
 }
 
 const GEMINI_DEFAULT_KNOW_MORE_CONFIG = {
@@ -1417,8 +1426,15 @@ function getGeminiSubmitButton() {
   return document.querySelector(GEMINI_SUBMIT_SELECTOR);
 }
 
+function isWithinClearDiary(target) {
+  return target instanceof Element && Boolean(target.closest("[data-clear-diary-root='true']"));
+}
+
 function isGeminiSubmitButton(button) {
   if (!(button instanceof HTMLButtonElement)) {
+    return false;
+  }
+  if (button.dataset.clearDiaryButton === "true") {
     return false;
   }
   if (button.matches(GEMINI_SUBMIT_SELECTOR)) {
@@ -1431,10 +1447,241 @@ function getCurrentEmailElement() {
   return document.querySelector('.a3s.aiL');
 }
 
+function getGeminiEmailText(element) {
+  return String(element?.textContent || "");
+}
+
+function normalizeGeminiEntityType(value) {
+  return String(value || "")
+    .trim()
+    .toUpperCase()
+    .replace(/-/g, "_")
+    .replace(/\s+/g, "_");
+}
+
+function splitGeminiEmailBlocks(text) {
+  const source = String(text || "");
+  const blocks = [];
+  const separatorRegex = /\n{2,}/g;
+  let lastIndex = 0;
+  let match;
+
+  while ((match = separatorRegex.exec(source)) !== null) {
+    if (match.index > lastIndex) {
+      blocks.push({
+        text: source.slice(lastIndex, match.index),
+        start: lastIndex,
+        end: match.index,
+      });
+    }
+    lastIndex = match.index + match[0].length;
+  }
+
+  if (lastIndex < source.length) {
+    blocks.push({
+      text: source.slice(lastIndex),
+      start: lastIndex,
+      end: source.length,
+    });
+  }
+
+  if (blocks.length === 0 && source) {
+    blocks.push({ text: source, start: 0, end: source.length });
+  }
+
+  return blocks.filter((block) => block.text.trim());
+}
+
+function getGeminiHitBlockIndex(blocks, item) {
+  const midpoint = Math.max(0, Math.floor(((Number(item?.start) || 0) + (Number(item?.end) || 0)) / 2));
+  return blocks.findIndex((block) => midpoint >= block.start && midpoint < block.end);
+}
+
+function blockHasAnySignal(text, signals) {
+  const haystack = String(text || "").toLowerCase();
+  return signals.some((signal) => haystack.includes(signal));
+}
+
+function countGeminiHitsByBlock(blocks, sensitiveInfo) {
+  const counts = new Map();
+  (Array.isArray(sensitiveInfo) ? sensitiveInfo : []).forEach((item) => {
+    const blockIndex = getGeminiHitBlockIndex(blocks, item);
+    if (blockIndex < 0) {
+      return;
+    }
+    counts.set(blockIndex, (counts.get(blockIndex) || 0) + 1);
+  });
+  return counts;
+}
+
+function isLikelyGeminiFooterOrSignatureBlock(block, index, blocks, hitCount) {
+  const sourceText = String(block?.text || "");
+  const text = sourceText.toLowerCase();
+  const trimmed = sourceText.trim();
+  if (!trimmed) {
+    return false;
+  }
+
+  const lines = trimmed
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const positionRatio = blocks.length > 0 ? index / blocks.length : 0;
+  const inTail = positionRatio >= 0.6 || index >= Math.max(0, blocks.length - 3);
+
+  const footerSignals = [
+    "unsubscribe",
+    "manage preferences",
+    "privacy policy",
+    "terms of use",
+    "terms of service",
+    "view in browser",
+    "all rights reserved",
+    "copyright",
+    "follow us",
+    "connect with us",
+    "customer support",
+    "customer service",
+    "support center",
+    "help center",
+    "do not reply",
+    "do-not-reply",
+    "noreply",
+    "no-reply",
+  ];
+
+  const promoSignals = [
+    "shop now",
+    "order now",
+    "book now",
+    "free shipping",
+    "limited time",
+    "special offer",
+    "promo code",
+    "coupon",
+    "sale ends",
+    "visit our store",
+    "business hours",
+    "open daily",
+    "call now",
+  ];
+
+  const signatureSignals = [
+    "best regards",
+    "regards,",
+    "kind regards",
+    "thanks,",
+    "thank you,",
+    "sincerely,",
+    "cheers,",
+    "sent from my iphone",
+    "sent from my ipad",
+    "sent from my mobile device",
+  ];
+
+  const businessSignals = [
+    " llc",
+    " inc",
+    " corp",
+    " ltd",
+    "company",
+    "store",
+    "showroom",
+    "office",
+    "suite",
+    "floor",
+    "plaza",
+    "boulevard",
+    "website",
+    "instagram",
+    "facebook",
+    "linkedin",
+    "x.com",
+  ];
+
+  const footerLike = blockHasAnySignal(text, footerSignals);
+  const promoLike = blockHasAnySignal(text, promoSignals);
+  const signatureLike = blockHasAnySignal(text, signatureSignals) || /^--\s*$/.test(trimmed);
+  const businessLike = blockHasAnySignal(text, businessSignals);
+  const compactSignature = lines.length <= 8 && hitCount >= 2 && (signatureLike || businessLike);
+  const denseCommercialFooter = hitCount >= 2 && (footerLike || promoLike || businessLike);
+
+  return inTail && (denseCommercialFooter || compactSignature || (footerLike && hitCount >= 1));
+}
+
+function shouldFilterGeminiHitInFooterOrSignature(text, item, blockText) {
+  const entityType = normalizeGeminiEntityType(item?.entity_type);
+  if (!["ADDRESS", "EMAIL", "PHONE_NUMBER", "AFFILIATION", "ONLINE_IDENTITY"].includes(entityType)) {
+    return false;
+  }
+
+  const value = String(item?.text || "").trim().toLowerCase();
+  const localBlock = String(blockText || "").toLowerCase();
+
+  if (entityType === "EMAIL") {
+    if (
+      value.startsWith("support@") ||
+      value.startsWith("sales@") ||
+      value.startsWith("info@") ||
+      value.startsWith("contact@") ||
+      value.startsWith("hello@") ||
+      value.startsWith("team@") ||
+      value.startsWith("noreply@") ||
+      value.startsWith("no-reply@")
+    ) {
+      return true;
+    }
+  }
+
+  if (entityType === "ONLINE_IDENTITY") {
+    return (
+      localBlock.includes("website") ||
+      localBlock.includes("follow us") ||
+      localBlock.includes("linkedin") ||
+      localBlock.includes("instagram") ||
+      localBlock.includes("facebook") ||
+      localBlock.includes("x.com")
+    );
+  }
+
+  if (entityType === "PHONE_NUMBER" || entityType === "ADDRESS" || entityType === "AFFILIATION") {
+    return true;
+  }
+
+  return false;
+}
+
+function filterGeminiEmailSensitiveInfo(text, sensitiveInfo) {
+  const source = String(text || "");
+  const list = Array.isArray(sensitiveInfo) ? sensitiveInfo : [];
+  if (!source.trim() || list.length === 0) {
+    return list;
+  }
+
+  const blocks = splitGeminiEmailBlocks(source);
+  if (blocks.length === 0) {
+    return list;
+  }
+
+  const hitCounts = countGeminiHitsByBlock(blocks, list);
+  return list.filter((item) => {
+    const blockIndex = getGeminiHitBlockIndex(blocks, item);
+    if (blockIndex < 0) {
+      return true;
+    }
+    const block = blocks[blockIndex];
+    const hitCount = hitCounts.get(blockIndex) || 0;
+    if (!isLikelyGeminiFooterOrSignatureBlock(block, blockIndex, blocks, hitCount)) {
+      return true;
+    }
+    return !shouldFilterGeminiHitInFooterOrSignature(source, item, block.text);
+  });
+}
+
 function clearSensitiveHighlight() {
   const targetElement = getCurrentEmailElement();
   if (targetElement && globalSensitiveData?.sensitive_info?.length) {
-    removeHighlight(targetElement, globalSensitiveData.sensitive_info);
+    removeHighlight(targetElement);
   }
 }
 
@@ -1964,6 +2211,9 @@ function runGeminiSendInterception(triggerElement, triggerSource = "submit_butto
 }
 
 function handleGeminiSubmitClick(event) {
+  if (isWithinClearDiary(event.target)) {
+    return;
+  }
   const submitButton = event.target?.closest?.('button');
   if (!submitButton) {
     return;
@@ -1978,7 +2228,7 @@ function handleGeminiSubmitClick(event) {
   }
 
   const targetElement = getCurrentEmailElement();
-  const emailBody = targetElement?.innerText?.trim();
+  const emailBody = getGeminiEmailText(targetElement).trim();
   if (!emailBody) {
     return;
   }
@@ -1989,6 +2239,9 @@ function handleGeminiSubmitClick(event) {
 }
 
 function handleGeminiSubmitPointerDown(event) {
+  if (isWithinClearDiary(event.target)) {
+    return;
+  }
   const submitButton = event.target?.closest?.('button');
   if (!submitButton) {
     return;
@@ -2002,7 +2255,7 @@ function handleGeminiSubmitPointerDown(event) {
   }
 
   const targetElement = getCurrentEmailElement();
-  const emailBody = targetElement?.innerText?.trim();
+  const emailBody = getGeminiEmailText(targetElement).trim();
   if (!emailBody) {
     return;
   }
@@ -2013,6 +2266,9 @@ function handleGeminiSubmitPointerDown(event) {
 }
 
 function handleGeminiInputEnterKey(event) {
+  if (isWithinClearDiary(event.target)) {
+    return;
+  }
   const inputElement = event.target?.closest?.(GEMINI_INPUT_SELECTOR);
   if (!inputElement) {
     return;
@@ -2022,7 +2278,7 @@ function handleGeminiInputEnterKey(event) {
   }
 
   const targetElement = getCurrentEmailElement();
-  const emailBody = targetElement?.innerText?.trim();
+  const emailBody = getGeminiEmailText(targetElement).trim();
   if (!emailBody) {
     return;
   }
@@ -2037,12 +2293,15 @@ function handleGeminiInputEnterKey(event) {
  * @param {Element} targetElement - The DOM element containing the text to be checked.
  */
 function annotateSensitiveInfo(targetElement) {
-  const context = targetElement.innerText;
+  const context = getGeminiEmailText(targetElement);
   const contextData = { context };
 
   return invokeClearApi("getContext", contextData)
   .then(data => {
-    const filteredSensitiveInfo = runDetectionPipeline(context, data?.sensitive_info);
+    const filteredSensitiveInfo = filterGeminiEmailSensitiveInfo(
+      context,
+      runDetectionPipeline(context, data?.sensitive_info),
+    );
     const normalizedData = {
       ...(data || {}),
       sensitive_info: filteredSensitiveInfo,
@@ -2072,19 +2331,74 @@ function annotateSensitiveInfo(targetElement) {
  */
 function highlightSensitiveInfo(element, sensitiveInfo) {
   const normalizeEntityLabel = (value) => String(value || '').trim().toLowerCase().replace(/[\s_-]+/g, '');
-  let innerHTML = element.innerHTML;
+  removeHighlight(element);
 
-  sensitiveInfo.forEach(info => {
-    const sensitiveText = info.text;
-    const entityTypeClass = `entity-${info.entity_type}`;
-    if (!sensitiveText.includes("unsubscribe")) {
-      const escapedText = escapeRegExp(sensitiveText);
-      const highlightedText = `<span class="highlight-sensitive ${entityTypeClass}" style="background-color: yellow; cursor: pointer;">${sensitiveText}</span>`;
-      innerHTML = innerHTML.replace(new RegExp(escapedText, 'g'), highlightedText);
+  const textNodes = [];
+  const walker = document.createTreeWalker(
+    element,
+    NodeFilter.SHOW_TEXT,
+    {
+      acceptNode(node) {
+        if (!node?.nodeValue?.length) {
+          return NodeFilter.FILTER_REJECT;
+        }
+        const parentElement = node.parentElement;
+        if (!parentElement || parentElement.closest('.highlight-sensitive')) {
+          return NodeFilter.FILTER_REJECT;
+        }
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    },
+  );
+
+  let currentNode;
+  let currentOffset = 0;
+  while ((currentNode = walker.nextNode())) {
+    const length = currentNode.nodeValue.length;
+    textNodes.push({
+      node: currentNode,
+      start: currentOffset,
+      end: currentOffset + length,
+    });
+    currentOffset += length;
+  }
+
+  const wrapSegment = (textNode, startOffset, endOffset, entityType) => {
+    if (!textNode?.parentNode || endOffset <= startOffset) {
+      return null;
     }
-  });
 
-  element.innerHTML = innerHTML;
+    let targetNode = textNode;
+    if (startOffset > 0) {
+      targetNode = targetNode.splitText(startOffset);
+    }
+    const segmentLength = endOffset - startOffset;
+    if (segmentLength < targetNode.nodeValue.length) {
+      targetNode.splitText(segmentLength);
+    }
+
+    const wrapper = document.createElement('span');
+    wrapper.className = `highlight-sensitive entity-${entityType}`;
+    wrapper.dataset.clearHighlight = 'true';
+    wrapper.style.backgroundColor = 'yellow';
+    wrapper.style.cursor = 'pointer';
+    targetNode.parentNode.insertBefore(wrapper, targetNode);
+    wrapper.appendChild(targetNode);
+    return wrapper;
+  };
+
+  textNodes.forEach((entry) => {
+    const segments = (Array.isArray(sensitiveInfo) ? sensitiveInfo : [])
+      .filter((info) => Number.isInteger(info?.start) && Number.isInteger(info?.end))
+      .filter((info) => info.end > entry.start && info.start < entry.end)
+      .sort((a, b) => b.start - a.start || b.end - a.end);
+
+    segments.forEach((info) => {
+      const localStart = Math.max(0, info.start - entry.start);
+      const localEnd = Math.min(entry.end - entry.start, info.end - entry.start);
+      wrapSegment(entry.node, localStart, localEnd, info.entity_type);
+    });
+  });
 
   // Add event listener for click event to change the color to orange and reset others to yellow
   const highlightElements = element.querySelectorAll('.highlight-sensitive');
@@ -2118,36 +2432,23 @@ function highlightSensitiveInfo(element, sensitiveInfo) {
 }
 
 /**
- * Escapes special characters in a string to use in a regular expression.
- * @param {string} string - The string to escape.
- * @returns {string} - The escaped string.
+ * Removes only CLEAR-added highlight wrappers while preserving Gmail's DOM.
+ * @param {Element} element - The DOM element containing highlighted text.
  */
-function escapeRegExp(string) {
-  return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); // $& means the whole matched string
-}
-
-/**
- * Removes the highlight from the sensitive information within a DOM element.
- * @param {Element} element - The DOM element containing the highlighted text.
- */
-function removeHighlight(element, sensitiveInfo) {
+function removeHighlight(element) {
   if (!element) {
     return;
   }
-  let innerHTML = element.innerHTML;
-
-  sensitiveInfo.forEach(info => {
-    const sensitiveText = info.text;
-    const entityTypeClass = `entity-${info.entity_type}`;
-    if (!sensitiveText.includes("unsubscribe")) {
-      // 将高亮的HTML代码转换为原始文本
-      const escapedText = escapeRegExp(sensitiveText);
-      const highlightedTextRegex = new RegExp(`<span class="highlight-sensitive ${entityTypeClass}" style="background-color: (?:yellow|orange); cursor: pointer;">${escapedText}</span>`, 'g');
-      innerHTML = innerHTML.replace(highlightedTextRegex, sensitiveText);
+  element.querySelectorAll('.highlight-sensitive[data-clear-highlight="true"]').forEach((highlight) => {
+    const parent = highlight.parentNode;
+    if (!parent) {
+      return;
     }
+    while (highlight.firstChild) {
+      parent.insertBefore(highlight.firstChild, highlight);
+    }
+    parent.removeChild(highlight);
   });
-
-  element.innerHTML = innerHTML;
 }
 
 function handleGeminiInputModeTracking(event) {

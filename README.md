@@ -14,6 +14,15 @@ Current deployment targets:
 
 Detection runs locally. Raw prompt/email text is not uploaded by the telemetry pipeline.
 
+## Detection Heuristics
+
+- Detection is rule-based and runs entirely locally in `plugin/background.js` plus `plugin/shared_detection_pipeline.js`.
+- URL handling is intentionally conservative: CLEAR does not treat most ordinary public links as PII. For `ONLINE_IDENTITY`, it now prioritizes links that look more sensitive, such as URLs containing account identifiers, auth/session tokens, email/user parameters, private-IP hosts, or opaque long tokens in the path/query.
+- Gmail/Gemini adds a second-pass filter in `plugin/content_gemini.js` for email-specific noise reduction. After core detection, CLEAR splits the email into paragraph-like blocks and suppresses likely footer/signature/marketing hits near the end of the message.
+- The Gmail/Gemini footer filter is designed to suppress commercial contact details such as store addresses, customer-support phone numbers, business contact emails like `support@` / `sales@`, company names, and social/website links when they appear in signature or promotional/footer-like blocks.
+- Footer/signature suppression uses positional and lexical heuristics, including signals such as `unsubscribe`, `privacy policy`, `all rights reserved`, `customer support`, `shop now`, `business hours`, `best regards`, `sent from my iPhone`, `LLC`, `Inc`, `suite`, `website`, `LinkedIn`, and `Instagram`.
+- Gmail/Gemini highlighting now follows `start`/`end` character spans instead of global text replacement, which improves alignment when repeated strings or Gmail DOM fragmentation would otherwise cause the wrong location to be highlighted.
+
 ## Quick Start
 
 1. Open Chrome `chrome://extensions`
@@ -46,6 +55,8 @@ Alternative commands:
   - `logTelemetry`: Firestore write endpoint with telemetry sanitization
 - `plugin/content_gemini.js`
   - Gemini submit interception + warning dialog
+  - Gmail-specific second-pass filtering for signatures, footers, and promotional contact details
+  - Span-based highlighting to reduce misaligned annotation in Gmail DOM content
   - Attempt-level behavioral logging to `study_attempts`
 - `plugin/content_gpt.js`
   - ChatGPT warning panel + submit-time logging
