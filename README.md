@@ -89,6 +89,8 @@ GPT and Gemini both log structured attempt records, but Gemini uses a smaller sc
 | Field | Meaning | Example |
 | --- | --- | --- |
 | `attempt_id` | Unique ID for one submission attempt | `gpt_1740645123456_ab12cd34` |
+| `record_key` | Human-readable Firestore document key used as `documentId` | `attempt--gpt--continue-submit--20250227t183208450z--chatgpt-com--ab12cd34` |
+| `record_label` | Human-readable event label for dashboards and debugging | `GPT attempt: continue submit @ chatgpt.com (2025-02-27T18:32:08.450Z)` |
 | `platform` | Source platform | `gpt` |
 | `host` | Page host | `chatgpt.com` |
 | `trigger_source` | How submit was triggered | `enter_key` |
@@ -113,6 +115,16 @@ GPT-only fields: `input_mode`, `num_entities_by_type_post`, `final_risk_detected
 Gemini omits those fields because its popup supports only decision actions (`continue` / `cancel` / `close`), not direct editing of the flagged email content.
 
 `background.js` sanitizes telemetry payload keys like `context`, `prompt`, `text`, `content`, `message` before upload.
+
+Each uploaded document is also enriched with nested helper objects:
+
+| Field | Meaning |
+| --- | --- |
+| `source` | Canonical source metadata: `platform`, `host`, `page_host`, `trigger_source`, `subcollection` |
+| `attempt` | Attempt-centric view: `attempt_id`, `attempt_label`, `user_action`, warning flags, `submitted`, `input_mode` |
+| `timestamps` | Normalized timestamps in both ISO and unix-ms form |
+| `pii_summary` | Flattened detection summary: `detected_types`, `pre_total`, `post_total`, `peak_total`, per-stage count maps, edit outcome |
+| `participant` | `participant_id` plus `firebase_uid` for joins/debugging |
 
 ## Firestore Security Rule (Recommended)
 

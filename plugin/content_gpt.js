@@ -45,7 +45,7 @@ const CLEAR_DIARY_DAILY_KEY_PREFIX = "clearDiaryDailySummaryAsked";
 const CLEAR_DIARY_LAST_SHOWN_KEY_PREFIX = "clearDiaryLastShownAt";
 const CLEAR_DIARY_DAILY_COUNT_KEY_PREFIX = "clearDiaryDailyPromptCount";
 const CLEAR_DIARY_COOLDOWN_MS = 5 * 60 * 1000;
-const CLEAR_DIARY_MAX_PROMPTS_PER_DAY = 10;
+const CLEAR_DIARY_MAX_PROMPTS_PER_DAY = 3;
 const CLEAR_DAILY_SUMMARY_START_HOUR = 19;
 const GPT_DEFAULT_TASK_CONTEXT = "other";
 const PARTICIPANT_ID_KEY = "clearParticipantId";
@@ -1020,7 +1020,7 @@ async function showGptEventDiary(context) {
 
     if (step.kind === "know_more") {
       const qName = "clear-diary-addon-know-more";
-      addQuestionTitle(block, "Why did you click \"Know more\"?");
+      addQuestionTitle(block, "Why did you click \"Learn more\"?");
       buildQuestionOptions(block, qName, [
         "I wanted to understand why it was flagged.",
         "I wanted to know how serious the risk was.",
@@ -1497,53 +1497,290 @@ style.innerHTML = `
 
   .dashboard {
     display: grid;
-    grid-template-columns: 1fr 1fr; 
-    grid-template-rows: 1fr 1fr; 
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
-    height: 175px;
+    min-height: 180px;
   }
 
   .card {
-      background-color: #FFF;
-      border: 1px solid black;
-      border-radius: 8px;
-      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-      overflow-y: auto;
-      padding: 10px;
+    background: #ffffff;
+    border: 1px solid rgba(148, 163, 184, 0.26);
+    border-radius: 12px;
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
+    overflow-y: auto;
+    padding: 10px;
   }
 
   .cardFact {
-      grid-column: 1 / 2;
-      grid-row: 1 / 3;
+    grid-column: 1 / 2;
   }
 
   .cardRisk {
-      grid-column: 2 / 3;
-      grid-row: 1 / 3;
+    grid-column: 2 / 3;
   }
 
-  #highlightContent mark {
-    background-color: orange;
+  .clear-gpt-highlight-content mark {
+    background-color: rgba(245, 158, 11, 0.85);
     color: transparent;
+    border-radius: 6px;
+    box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.18);
   }
 
   .tabs {
     display: flex;
+    gap: 6px;
     margin-bottom: 10px;
+    overflow-x: auto;
+    padding-bottom: 2px;
   }
 
   .tab {
-    padding: 5px 10px;
-    margin-right: 5px;
+    padding: 6px 10px;
     cursor: pointer;
-    background-color: #e9e9e9;
-    border: 1px solid #ccc;
-    border-radius: 4px;
+    background: #f8fafc;
+    border: 1px solid rgba(148, 163, 184, 0.32);
+    border-radius: 999px;
+    color: #334155;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    transition: all 120ms ease;
+    white-space: nowrap;
   }
 
   .tab.active {
-    background-color: #000;
+    background: #1e293b;
     color: #fff;
+    border-color: #1e293b;
+    box-shadow: none;
+  }
+
+  .clear-popup-shell {
+    color: #0f172a;
+    font-family: "Avenir Next", "Segoe UI", "Helvetica Neue", sans-serif;
+  }
+
+  .clear-popup-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 4px;
+  }
+
+  .clear-popup-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .clear-popup-icon {
+    color: #d97706;
+    font-size: 15px;
+    line-height: 1;
+    flex: 0 0 auto;
+  }
+
+  .clear-popup-title {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+
+  .clear-popup-chip-row {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 0;
+  }
+
+  .clear-popup-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 5px 9px;
+    border-radius: 999px;
+    background: #f8fafc;
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    color: #1e293b;
+    font-size: 11px;
+    font-weight: 700;
+  }
+
+  .clear-popup-chip strong {
+    color: #b45309;
+  }
+
+  .clear-popup-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 6px;
+  }
+
+  .clear-popup-collapse {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 999px;
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    background: #ffffff;
+    color: #334155;
+    cursor: pointer;
+    padding: 0;
+    transition: background 120ms ease;
+    flex: 0 0 auto;
+  }
+
+  .clear-popup-collapse:hover {
+    background: #f8fafc;
+  }
+
+  .clear-popup-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border: 1px solid rgba(148, 163, 184, 0.34);
+    background: #ffffff;
+    color: #0f172a;
+    border-radius: 999px;
+    padding: 6px 11px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: transform 120ms ease, box-shadow 120ms ease, border-color 120ms ease;
+  }
+
+  .clear-popup-button:hover {
+    transform: none;
+    box-shadow: 0 4px 10px rgba(15, 23, 42, 0.05);
+    border-color: rgba(59, 130, 246, 0.24);
+  }
+
+  .clear-popup-button.secondary {
+    background: transparent;
+    color: #475569;
+  }
+
+  .clear-popup-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 999px;
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    background: #ffffff;
+    color: #334155;
+    cursor: pointer;
+    transition: background 120ms ease, transform 120ms ease;
+  }
+
+  .clear-popup-close:hover {
+    background: #f8fafc;
+    transform: none;
+  }
+
+  .clear-popup-section-title {
+    font-size: 12px;
+    font-weight: 800;
+    margin-bottom: 8px;
+    letter-spacing: -0.01em;
+  }
+
+  .clear-popup-caption {
+    margin-bottom: 8px;
+    color: #475569;
+    font-size: 11px;
+    line-height: 1.4;
+  }
+
+  .clear-popup-item {
+    padding: 9px;
+    border-radius: 10px;
+    background: #f8fafc;
+    border: 1px solid rgba(226, 232, 240, 0.92);
+    margin-top: 8px;
+  }
+
+  .clear-popup-item:first-of-type {
+    margin-top: 0;
+  }
+
+  .clear-popup-meta {
+    font-size: 10px;
+    color: #64748b;
+    margin-bottom: 4px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    font-weight: 700;
+  }
+
+  .clear-popup-body {
+    font-size: 12px;
+    color: #0f172a;
+    line-height: 1.45;
+  }
+
+  .clear-popup-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-top: 6px;
+    color: #1d4ed8;
+    font-size: 11px;
+    font-weight: 700;
+    text-decoration: none;
+    background: transparent;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+  }
+
+  .clear-popup-toggle:hover {
+    color: #1d4ed8;
+  }
+
+  .clear-popup-detail {
+    display: none;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(226, 232, 240, 0.95);
+    color: #475569;
+    font-size: 11px;
+    line-height: 1.5;
+  }
+
+  .clear-risk-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: #e2e8f0;
+    color: #334155;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    margin-bottom: 6px;
+  }
+
+  @media (max-width: 720px) {
+    .dashboard {
+      grid-template-columns: 1fr;
+    }
+
+    .cardFact,
+    .cardRisk {
+      grid-column: auto;
+    }
   }
 `;
 document.getElementsByTagName('head')[0].appendChild(style);
@@ -1564,23 +1801,35 @@ const renderHighlightedText = (rawValue, sensitiveTexts = []) => {
   return highlightedText.replace(/\n/g, '<br>');
 };
 
+const getGptHighlightOverlay = (promptEl) => {
+  if (!(promptEl instanceof HTMLElement)) {
+    return null;
+  }
+  return promptEl._clearHighlightOverlay instanceof HTMLElement
+    ? promptEl._clearHighlightOverlay
+    : null;
+};
+
 const clearGptHighlights = () => {
-  const promptEl = getGptPromptElement();
-  if (promptEl) {
+  getGptPromptElements().forEach((promptEl) => {
     promptEl._clearLastSensitiveTexts = [];
     promptEl._clearLastRequestedText = "";
     promptEl._clearPendingText = "";
-  }
-  const highlightDiv = document.getElementById("highlightContent");
-  if (highlightDiv) {
-    highlightDiv.innerHTML = "";
-  }
+    const highlightDiv = getGptHighlightOverlay(promptEl);
+    if (highlightDiv) {
+      highlightDiv.innerHTML = "";
+    }
+  });
 };
 
 function hideGptSuggestionBox() {
   const suggestionBox = document.getElementById("sgtBox");
   if (suggestionBox) {
     suggestionBox.style.display = "none";
+  }
+  if (window.__clearGPTSuggestionFollowFrame) {
+    cancelAnimationFrame(window.__clearGPTSuggestionFollowFrame);
+    window.__clearGPTSuggestionFollowFrame = null;
   }
   sensitiveData = [];
   clearGptHighlights();
@@ -1597,12 +1846,13 @@ function hideGptSuggestionBox() {
     closeButton.className = 'clear-close-btn';
     closeButton.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather feather-x"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>';
     closeButton.style.position = 'absolute';
-    closeButton.style.top = '4px';
-    closeButton.style.right = '4px';
+    closeButton.style.top = '10px';
+    closeButton.style.right = '10px';
     closeButton.style.border = 'none';
     closeButton.style.background = 'transparent';
     closeButton.style.cursor = 'pointer';
     closeButton.style.padding = '0';
+    closeButton.classList.add('clear-popup-close');
 
     closeButton.addEventListener('click', async () => {
       if (gptAttemptState.warningTriggered) {
@@ -1629,41 +1879,41 @@ function hideGptSuggestionBox() {
     return highlightedString;
   }
 
-  const addButton = (suggestionBox, sensitiveSummary, positionAndSizeSuggestionBox, addCloseButton) => {
+  const renderCompactSuggestionBox = (suggestionBox, sensitiveSummary) => {
+    const detectedSensitiveInfo = (sensitiveSummary || []).map((item) => item.entityType).filter(Boolean);
+    suggestionBox.dataset.clearExpanded = '0';
+    suggestionBox.innerHTML = `<div id="suggestionBox" class="clear-popup-shell">
+      <div class="clear-popup-header">
+        <div class="clear-popup-inline">
+          <span class="clear-popup-icon">⚠</span>
+          <div class="clear-popup-title">The input contains possible sensitive information:</div>
+          <div class="clear-popup-chip-row">
+            ${detectedSensitiveInfo.map((type) => `<span class="clear-popup-chip">${type}</span>`).join('')}
+          </div>
+        </div>
+      </div>
+    </div>`;
+  };
 
+  const addButton = (suggestionBox, sensitiveSummary, positionAndSizeSuggestionBox, addCloseButton) => {
+    renderCompactSuggestionBox(suggestionBox, sensitiveSummary);
     const sBoxDiv = document.getElementById('suggestionBox');
     let actionsDiv = document.getElementById('suggestionActions');
     if (!actionsDiv) {
       actionsDiv = document.createElement('div');
       actionsDiv.id = 'suggestionActions';
-      actionsDiv.style.display = 'flex';
-      actionsDiv.style.alignItems = 'center';
-      actionsDiv.style.justifyContent = 'flex-end';
-      actionsDiv.style.gap = '8px';
-      actionsDiv.style.marginTop = '8px';
+      actionsDiv.className = 'clear-popup-actions';
       sBoxDiv.appendChild(actionsDiv);
     }
     const suggestionButton = document.createElement('button');
-    suggestionButton.innerText = 'Know more...';
-    suggestionButton.style.border = 'none';
-    suggestionButton.style.background = 'transparent';
-    suggestionButton.style.padding = '0';
-    suggestionButton.style.color = 'gray';
+    suggestionButton.innerText = 'Learn More';
+    suggestionButton.className = 'clear-popup-button';
 
     actionsDiv.appendChild(suggestionButton);
-
-    suggestionButton.addEventListener('mouseenter', function() {
-      this.style.color = 'black';
-    });
-
-    suggestionButton.addEventListener('mouseleave', function() {
-      this.style.color = 'gray';
-    });
 
     const loader = document.createElement('div');
     loader.className = 'myLoader';
     loader.style.display = 'none';
-    loader.style.color = 'blue';
     actionsDiv.appendChild(loader);
 
     const fetchSensitiveInfo = async (sensitiveSummary) => {
@@ -1678,10 +1928,17 @@ function hideGptSuggestionBox() {
       });
       loader.style.display = 'none';
 
-      generateTabs(sensitiveData, addCloseButton);
+      generateTabs(sensitiveData, sensitiveSummary, positionAndSizeSuggestionBox, addCloseButton);
     };
 
     suggestionButton.addEventListener('click', async () => {
+      if (suggestionBox.dataset.clearExpanded === '1') {
+        renderCompactSuggestionBox(suggestionBox, sensitiveSummary);
+        addButton(suggestionBox, sensitiveSummary, positionAndSizeSuggestionBox, addCloseButton);
+        addCloseButton('sgtBox');
+        positionAndSizeSuggestionBox();
+        return;
+      }
       try {
         gptAttemptState.knowMoreClicked = true;
         loader.style.display = 'block';
@@ -1694,52 +1951,51 @@ function hideGptSuggestionBox() {
     });
   };
 
-  const generateTabs = (data, addCloseButton) => {
+  const generateTabs = (data, sensitiveSummary, positionAndSizeSuggestionBox, addCloseButton) => {
     const suggestionBox = document.getElementById('sgtBox');
-    let tabHTML = '<div class="tabs">';
+    suggestionBox.dataset.clearExpanded = '1';
+    let tabHTML = `<div class="tabs">
+      <button type="button" id="clear-popup-collapse" class="clear-popup-collapse" aria-label="Collapse details">
+        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M15 18l-6-6 6-6"></path>
+        </svg>
+      </button>`;
     let contentHTML = '';
 
     data.forEach((item, index) => {
       tabHTML += `<div class="tab${index === 0 ? ' active' : ''}" data-index="${index}">${item.sensitive}</div>`;
       contentHTML += `<div class="tab-content" id="tab-content-${index}" style="display: ${index === 0 ? 'block' : 'none'};">`;
 
-      const policyCount = Number.isFinite(Number(item?.data?.policy_match_count))
-        ? Number(item.data.policy_match_count)
-        : item.data.facts.length;
-      let cardHTML = `<div id='cards_title' style="margin-bottom: 8px;">The sensitive information <span style="background-color: orange; border-radius: 4px; padding: 2px 2px 2px 2px;"><strong>${item.sensitive}</strong></span> appears at least <strong>${policyCount}</strong> times in the privacy policy.</div><div class="dashboard">`;
-      let cardFact = `<div class="card cardFact"><div "style="font-size: 18px;"><strong>Policy snippets</strong></div>`;
-      let cardRisk = `<div class="card cardRisk"><div "style="font-size: 18px;"><strong>Potential risks</strong></div>`;
+      let cardHTML = `<div class="dashboard">`;
+      let cardFact = `<div class="card cardFact"><div class="clear-popup-section-title">Policy Snippets</div>`;
+      let cardRisk = `<div class="card cardRisk"><div class="clear-popup-section-title">Potential Risks</div>`;
 
       item.data.facts.forEach((fact, factIndex) => {
         cardFact += `
-          <strong>Data accessor:</strong> ${fact.accessor}<br/>
-          <div style="font-size: 14px;"> <strong>Reason:</strong> ${fact.reason}</div>
-          <span style="display: inline-block; vertical-align: middle;">
-            <svg width="14px" height="14px" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <path d="M6 6L18 18M18 18L18 9M18 18L9 18" stroke="#808080" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </span>
-          <button type="button" class="togglePolicy" data-id="policy${index}_${factIndex}" style="color: gray; font-size: 14px; line-height: 1.5; text-decoration: none; background: transparent; border: none; padding: 0; cursor: pointer;">Refer to original text</button><br/>
-          <span class="policyContent" id="policy${index}_${factIndex}" style="display: none; color: gray; font-size: 14px; line-height: 1.5; padding-left: 20px;">
+          <div class="clear-popup-item">
+            <div class="clear-popup-meta">Data accessor</div>
+            <div class="clear-popup-body">${fact.accessor}</div>
+            <div class="clear-popup-meta" style="margin-top: 10px;">Reason</div>
+            <div class="clear-popup-body">${fact.reason}</div>
+            <button type="button" class="togglePolicy clear-popup-toggle" data-id="policy${index}_${factIndex}">Refer to original text</button>
+            <span class="policyContent clear-popup-detail" id="policy${index}_${factIndex}">
             ${highlightMatch(fact.fact, fact.fact_match)}
-          </span>
+            </span>
+          </div>
         `;
       });
       cardFact += `</div>`;
 
       item.data.risks.forEach((risk, riskIndex) => {
         cardRisk += `
-          <span style="background-color: red; color: white; border-radius: 4px; padding: 2px 2px 2px 2px; font-weight: bold;">${risk.risk_type}</span><br/>
-          ${risk.risk}<br/>
-          <span style="display: inline-block; vertical-align: middle;">
-            <svg width="14px" height="14px" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <path d="M6 6L18 18M18 18L18 9M18 18L9 18" stroke="#808080" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </span>
-          <button type="button" class="toggleRisk" data-id="riskExp${index}_${riskIndex}" style="color: gray; font-size: 14px; line-height: 1.5; text-decoration: none; background: transparent; border: none; padding: 0; cursor: pointer;">Detailed explanation</button><br/>
-          <span class="riskContent" id="riskExp${index}_${riskIndex}" style="display: none; color: gray; font-size: 14px; line-height: 1.5; padding-left: 20px;">
+          <div class="clear-popup-item">
+            <span class="clear-risk-badge">${risk.risk_type}</span>
+            <div class="clear-popup-body">${risk.risk}</div>
+            <button type="button" class="toggleRisk clear-popup-toggle" data-id="riskExp${index}_${riskIndex}">Detailed explanation</button>
+            <span class="riskContent clear-popup-detail" id="riskExp${index}_${riskIndex}">
             ${risk.explanation}
-          </span>
+            </span>
+          </div>
         `;
       });
       cardRisk += `</div>`;
@@ -1769,7 +2025,18 @@ function hideGptSuggestionBox() {
       });
     });
 
+    const collapseButton = document.getElementById('clear-popup-collapse');
+    if (collapseButton) {
+      collapseButton.addEventListener('click', () => {
+        renderCompactSuggestionBox(suggestionBox, sensitiveSummary);
+        addButton(suggestionBox, sensitiveSummary, positionAndSizeSuggestionBox, addCloseButton);
+        addCloseButton('sgtBox');
+        positionAndSizeSuggestionBox();
+      });
+    }
+
     addCloseButton('sgtBox');
+    positionAndSizeSuggestionBox();
   };
 
   const bindPromptDiv = (div) => {
@@ -1784,13 +2051,15 @@ function hideGptSuggestionBox() {
       suggestionBox = document.createElement('div');
       suggestionBox.id = 'sgtBox';
       suggestionBox.style.position = 'absolute';
-      suggestionBox.style.backgroundColor = '#e9e9e9';
-      suggestionBox.style.border = '1px solid #ccc';
-      suggestionBox.style.borderRadius = '8px';
-      suggestionBox.style.padding = '10px';
+      suggestionBox.style.background = '#f8fafc';
+      suggestionBox.style.border = '1px solid rgba(148, 163, 184, 0.28)';
+      suggestionBox.style.borderRadius = '14px';
+      suggestionBox.style.padding = '12px';
       suggestionBox.style.marginTop = '-1em';
       suggestionBox.style.zIndex = '1000';
-      suggestionBox.style.overflow = 'auto';
+      suggestionBox.style.overflowX = 'hidden';
+      suggestionBox.style.overflowY = 'auto';
+      suggestionBox.style.boxShadow = '0 10px 24px rgba(15, 23, 42, 0.10)';
       suggestionBox.style.display = 'none';
       document.body.appendChild(suggestionBox);
     } else {
@@ -1799,19 +2068,35 @@ function hideGptSuggestionBox() {
 
     const positionAndSizeSuggestionBox = () => {
       const rect = div.getBoundingClientRect();
-      const popupHeight = suggestionBox.offsetHeight || 0;
       const gap = 8;
-      const aboveTop = rect.top - popupHeight - gap;
-      const belowTop = rect.bottom + gap;
-      const viewportTop = window.scrollY;
-      const viewportBottom = window.scrollY + window.innerHeight;
-      const desiredTop = aboveTop >= 0
-        ? window.scrollY + aboveTop
-        : window.scrollY + belowTop;
-      const maxTop = Math.max(viewportTop, viewportBottom - popupHeight - gap);
+      const viewportPadding = 16;
+      const availableAbove = Math.max(120, rect.top - viewportPadding - gap);
+      const availableBelow = Math.max(120, window.innerHeight - rect.bottom - viewportPadding - gap);
+      const placeAbove = availableAbove > availableBelow;
+      const maxHeight = Math.max(160, placeAbove ? availableAbove : availableBelow);
+      const popupHeight = Math.min(suggestionBox.scrollHeight || suggestionBox.offsetHeight || 0, maxHeight);
+      const top = placeAbove
+        ? Math.max(viewportPadding, rect.top - popupHeight - gap)
+        : Math.min(window.innerHeight - viewportPadding - popupHeight, rect.bottom + gap);
       suggestionBox.style.width = `${rect.width}px`;
-      suggestionBox.style.top = `${Math.max(viewportTop + gap, Math.min(desiredTop, maxTop))}px`;
+      suggestionBox.style.maxHeight = `${Math.floor(maxHeight)}px`;
+      suggestionBox.style.top = `${window.scrollY + top}px`;
       suggestionBox.style.left = `${window.scrollX + rect.left}px`;
+    };
+
+    const startFollowingSuggestionBox = () => {
+      if (window.__clearGPTSuggestionFollowFrame) {
+        cancelAnimationFrame(window.__clearGPTSuggestionFollowFrame);
+      }
+      const tick = () => {
+        if (!suggestionBox.isConnected || suggestionBox.style.display === 'none' || !div.isConnected) {
+          window.__clearGPTSuggestionFollowFrame = null;
+          return;
+        }
+        positionAndSizeSuggestionBox();
+        window.__clearGPTSuggestionFollowFrame = requestAnimationFrame(tick);
+      };
+      window.__clearGPTSuggestionFollowFrame = requestAnimationFrame(tick);
     };
 
     positionAndSizeSuggestionBox();
@@ -1822,21 +2107,18 @@ function hideGptSuggestionBox() {
 
     div.addEventListener('input', (inputEvent) => {
       markGptAttemptStarted();
-      gptAttemptState.lastPromptText = getGptEditableText(div);
+      const currentText = getGptEditableText(div);
+      gptAttemptState.lastPromptText = currentText;
       const inputType = String(inputEvent?.inputType || "");
       if (inputType.startsWith("insert") && inputType !== "insertFromPaste") {
         gptAttemptState.typedCount += 1;
       }
 
-      let highlightDiv = null;
-      if (supportsHighlightOverlay && !document.getElementById('highlightContent')) {
+      let highlightDiv = getGptHighlightOverlay(div);
+      if (supportsHighlightOverlay && !highlightDiv) {
         highlightDiv = document.createElement('div');
-        highlightDiv.setAttribute('id', 'highlightContent');
+        highlightDiv.className = 'clear-gpt-highlight-content';
         highlightDiv.style.position = 'absolute';
-        highlightDiv.style.top = '16px';
-        highlightDiv.style.left = '0';
-        highlightDiv.style.width = '100%';
-        highlightDiv.style.height = '100%';
         highlightDiv.style.zIndex = '1';
         highlightDiv.style.color = 'transparent';
         highlightDiv.style.whiteSpace = 'pre-wrap';
@@ -1844,16 +2126,20 @@ function hideGptSuggestionBox() {
         highlightDiv.style.overflowWrap = 'break-word';
         highlightDiv.style.pointerEvents = 'none';
         highlightDiv.style.boxSizing = 'border-box';
+        highlightDiv.style.overflow = 'hidden';
 
         const container = div.parentNode;
         container.style.position = 'relative';
         container.appendChild(highlightDiv);
-      } else if (supportsHighlightOverlay) {
-        highlightDiv = document.getElementById('highlightContent');
+        div._clearHighlightOverlay = highlightDiv;
       }
 
       if (highlightDiv) {
         const computedStyles = window.getComputedStyle(div);
+        highlightDiv.style.top = `${div.offsetTop}px`;
+        highlightDiv.style.left = `${div.offsetLeft}px`;
+        highlightDiv.style.width = `${div.offsetWidth}px`;
+        highlightDiv.style.height = `${div.offsetHeight}px`;
         highlightDiv.style.padding = computedStyles.padding;
         highlightDiv.style.fontFamily = computedStyles.fontFamily;
         highlightDiv.style.fontSize = computedStyles.fontSize;
@@ -1863,6 +2149,18 @@ function hideGptSuggestionBox() {
         highlightDiv.style.textIndent = computedStyles.textIndent;
         highlightDiv.style.textTransform = computedStyles.textTransform;
         highlightDiv.style.borderRadius = computedStyles.borderRadius;
+        highlightDiv.scrollTop = div.scrollTop;
+      }
+
+      if (!currentText.trim()) {
+        div._clearLastSensitiveTexts = [];
+        div._clearLastRequestedText = "";
+        div._clearPendingText = "";
+        suggestionBox.style.display = 'none';
+        if (highlightDiv) {
+          highlightDiv.innerHTML = '';
+        }
+        resetGptAttemptState();
       }
 
       if (div._clearDetectionTimer) {
@@ -1922,9 +2220,9 @@ function hideGptSuggestionBox() {
                 gptAttemptState.warningShownAtUnixMs = Date.now();
                 gptAttemptState.beforeCounts = { ...entityTypeCounts };
               }
-              suggestionBox.innerHTML = `<div id="suggestionBox">You input sensitive information: <strong>${detectedSensitiveInfo.join(', ')}</strong></div>`;
               addButton(suggestionBox, sensitiveSummary, positionAndSizeSuggestionBox, addCloseButton);
               suggestionBox.style.display = 'block';
+              startFollowingSuggestionBox();
             } else {
               suggestionBox.style.display = 'none';
             }
@@ -1939,8 +2237,17 @@ function hideGptSuggestionBox() {
             addCloseButton('sgtBox');
             positionAndSizeSuggestionBox();
           } catch (error) {
-            suggestionBox.innerHTML = `<div id="suggestionBox">Local PII detection failed: <strong>${(error?.message || 'Unknown error').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</strong></div>`;
+            suggestionBox.innerHTML = `<div id="suggestionBox" class="clear-popup-shell">
+              <div class="clear-popup-header">
+                <div class="clear-popup-inline">
+                  <span class="clear-popup-icon">⚠</span>
+                  <div class="clear-popup-title">Local PII detection failed</div>
+                </div>
+              </div>
+              <div class="clear-popup-caption"><strong>${(error?.message || 'Unknown error').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</strong></div>
+            </div>`;
             suggestionBox.style.display = 'block';
+            startFollowingSuggestionBox();
             if (highlightDiv) {
               highlightDiv.innerHTML = renderHighlightedText(currentValue, previousSensitiveTexts);
             }
@@ -1959,8 +2266,16 @@ function hideGptSuggestionBox() {
     });
 
     if (!window.__clearGPTPositionListenersBound) {
-      window.addEventListener('resize', positionAndSizeSuggestionBox);
-      window.addEventListener('scroll', positionAndSizeSuggestionBox);
+      window.addEventListener('resize', () => {
+        if (typeof window.__clearGPTSuggestionFollowFrame !== 'undefined' && window.__clearGPTSuggestionFollowFrame !== null) {
+          positionAndSizeSuggestionBox();
+        }
+      });
+      window.addEventListener('scroll', () => {
+        if (typeof window.__clearGPTSuggestionFollowFrame !== 'undefined' && window.__clearGPTSuggestionFollowFrame !== null) {
+          positionAndSizeSuggestionBox();
+        }
+      });
       window.__clearGPTPositionListenersBound = true;
     }
   };
@@ -2179,7 +2494,7 @@ document.body.addEventListener('click', function(event) {
     const policyId = togglePolicy.getAttribute('data-id');
     const policyContent = policyId ? document.getElementById(policyId) : null;
     if (policyContent) {
-      const isHidden = policyContent.style.display === "none";
+      const isHidden = window.getComputedStyle(policyContent).display === "none";
       policyContent.style.display = isHidden ? "block" : "none";
       togglePolicy.innerText = isHidden ? "Collapse the text" : "Refer to original text";
       if (isHidden) {
@@ -2194,7 +2509,7 @@ document.body.addEventListener('click', function(event) {
     const riskId = toggleRisk.getAttribute('data-id');
     const riskContent = riskId ? document.getElementById(riskId) : null;
     if (riskContent) {
-      const isHidden = riskContent.style.display === "none";
+      const isHidden = window.getComputedStyle(riskContent).display === "none";
       riskContent.style.display = isHidden ? "block" : "none";
       toggleRisk.innerText = isHidden ? "Collapse the text" : "Detailed explanation";
       if (isHidden) {

@@ -45,6 +45,8 @@
   const UNIT_KEYWORD_REGEX = /\b(apt\.?|apartment|unit|suite|ste\.?|floor|fl\.?)\s*[A-Za-z0-9-]+\b/i;
   const US_ZIP_REGEX = /\b\d{5}(?:-\d{4})?\b/;
   const US_STATE_REGEX = /\b(AL|AK|AS|AZ|AR|CA|CO|CT|DC|DE|FL|GA|GU|HI|IA|ID|IL|IN|KS|KY|LA|MA|MD|ME|MI|MN|MO|MS|MT|NC|ND|NE|NH|NJ|NM|NV|NY|OH|OK|OR|PA|PR|RI|SC|SD|TN|TX|UT|VA|VI|VT|WA|WI|WV|WY)\b/i;
+  const CREDIT_CARD_REGEX = /^(?:4[0-9]{12}(?:[0-9]{3})?|5[1-5][0-9]{14}|3[47][0-9]{13}|3[0-9]{13}|6(?:011|5[0-9]{2})[0-9]{12})$/;
+  const BANK_ACCOUNT_CONTEXT_REGEX = /\b(bank|account|routing|iban|swift|payment|wire|transfer|credit card|debit card|card number|billing)\b/i;
 
   function normalizeEntityType(value) {
     const normalized = String(value || "")
@@ -150,6 +152,56 @@
     return digits.length >= 10 && digits.length <= 15;
   }
 
+  function hasPhoneContext(source, start, end) {
+    const text = String(source || "");
+    const safeStart = Math.max(0, Number(start) || 0);
+    const safeEnd = Math.min(text.length, Number(end) || safeStart);
+    const context = text.slice(Math.max(0, safeStart - 32), Math.min(text.length, safeEnd + 32)).toLowerCase();
+    return /\b(phone|mobile|cell|telephone|tel|contact)\b/.test(context);
+  }
+
+  function isEmbeddedInUrl(source, start, end) {
+    const text = String(source || "");
+    const safeStart = Math.max(0, Number(start) || 0);
+    const safeEnd = Math.min(text.length, Number(end) || safeStart);
+    const windowStart = Math.max(0, safeStart - 24);
+    const windowEnd = Math.min(text.length, safeEnd + 24);
+    const context = text.slice(windowStart, windowEnd).toLowerCase();
+    const relativeStart = safeStart - windowStart;
+    const relativeEnd = safeEnd - windowStart;
+    const before = context.slice(0, relativeStart);
+    const after = context.slice(relativeEnd);
+
+    return (
+      /https?:\/\/[^\s]*$/i.test(before) ||
+      /www\.[^\s]*$/i.test(before) ||
+      (before.includes("/") && /^[^\s]*$/i.test(after)) ||
+      /[/?#=&._-]$/.test(before) ||
+      /^[/?#=&._-]/.test(after)
+    );
+  }
+
+  function isLikelyPhoneCandidate(item, source) {
+    const value = String(item?.text || "").trim();
+    if (!value) {
+      return false;
+    }
+    if (isEmbeddedInUrl(source, item?.start, item?.end)) {
+      return false;
+    }
+    if (US_PHONE_REGEX.test(value) || INTERNATIONAL_PHONE_REGEX.test(value.replace(/[^\d+]/g, ""))) {
+      return true;
+    }
+    const digits = value.replace(/\D/g, "");
+    if (digits.length < 10 || digits.length > 15) {
+      return false;
+    }
+    if (/[()\s+.-]/.test(value)) {
+      return true;
+    }
+    return hasPhoneContext(source, item?.start, item?.end);
+  }
+
   function isLikelyId(text) {
     const value = String(text || "").trim();
     if (!value) {
@@ -165,6 +217,39 @@
       return true;
     }
     return /^[A-Za-z0-9][A-Za-z0-9-]{5,}$/.test(value);
+  }
+
+  function hasFinancialContext(source, start, end) {
+    const text = String(source || "");
+    const safeStart = Math.max(0, Number(start) || 0);
+    const safeEnd = Math.min(text.length, Number(end) || safeStart);
+    const context = text.slice(Math.max(0, safeStart - 40), Math.min(text.length, safeEnd + 40));
+    return BANK_ACCOUNT_CONTEXT_REGEX.test(context);
+  }
+
+  function isLikelyFinancialCandidate(item, source) {
+    const value = String(item?.text || "").trim();
+    if (!value) {
+      return false;
+    }
+    if (isEmbeddedInUrl(source, item?.start, item?.end)) {
+      return false;
+    }
+
+    const digits = value.replace(/\D/g, "");
+    if (digits.length < 12) {
+      return false;
+    }
+    if (isLikelyPhoneCandidate(item, source)) {
+      return false;
+    }
+
+    const compact = value.replace(/[\s-]/g, "");
+    if (CREDIT_CARD_REGEX.test(compact)) {
+      return true;
+    }
+
+    return hasFinancialContext(source, item?.start, item?.end);
   }
 
   function isLikelyAddress(text) {
@@ -265,7 +350,7 @@
     return isLikelySensitiveUrl(value);
   }
 
-  function passesRuleValidation(item) {
+  function passesRuleValidation(item, source) {
     const text = normalizeText(item?.text);
     if (!text || text.length < 2) {
       return false;
@@ -278,13 +363,15 @@
       case "EMAIL":
         return EMAIL_REGEX.test(text);
       case "PHONE_NUMBER":
-        return isLikelyPhone(text);
+        return isLikelyPhoneCandidate(item, source);
       case "ID":
         return isLikelyId(text);
       case "ADDRESS":
         return isLikelyAddress(text);
       case "ONLINE_IDENTITY":
-        return isLikelyOnlineIdentity(text);
+        return false;
+      case "FINANCIAL_INFORMATION":
+        return isLikelyFinancialCandidate(item, source);
       default:
         return text.length >= 3;
     }
@@ -335,7 +422,7 @@
     }
 
     const candidates = toCandidateList(rawSensitiveInfo, source);
-    const validated = candidates.filter(passesRuleValidation);
+    const validated = candidates.filter((item) => passesRuleValidation(item, source));
     const deduped = dedupeCandidates(validated);
     return resolveOverlaps(deduped).map((item) => ({
       text: String(item.text || ""),

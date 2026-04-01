@@ -23,7 +23,7 @@ const SUPPORTED_PII_TYPES = [
   "FINANCIAL_INFORMATION",
   "EDUCATIONAL_RECORD",
 ];
-const DISABLED_PII_TYPES = new Set(["GEO_LOCATION", "DEMOGRAPHIC_ATTRIBUTE", "TIME"]);
+const DISABLED_PII_TYPES = new Set(["GEO_LOCATION", "DEMOGRAPHIC_ATTRIBUTE", "TIME", "ONLINE_IDENTITY"]);
 
 // Derived from @cdssnc/sanitize-pii default patterns (v2.1.1).
 const SANITIZE_PII_DEFAULT_PATTERNS = [
@@ -85,8 +85,13 @@ const SANITIZE_PATTERN_TYPE_MAP = {
 // Supplemental U.S.-style address detection for conversational prompts.
 // These patterns cover multi-word street names, directionals, and unit markers.
 const ADDRESS_SUPPLEMENTAL_PATTERNS = [
-  /\b\d{1,6}\s+(?:[NSEW]\.?\s+|North\s+|South\s+|East\s+|West\s+|Northeast\s+|Northwest\s+|Southeast\s+|Southwest\s+)?[A-Za-z0-9'’.-]+(?:\s+[A-Za-z0-9'’.-]+){0,5}\s+(?:street|st\.?|avenue|ave\.?|road|rd\.?|boulevard|blvd\.?|drive|dr\.?|lane|ln\.?|court|ct\.?|place|pl\.?|way|parkway|pkwy\.?|circle|cir\.?|terrace|ter\.?|trail|trl\.?|highway|hwy\.?|expressway|expy\.?|plaza|sq\.?|square)\b(?:\s*(?:#|apt\.?|apartment|unit|suite|ste\.?|floor|fl\.?)\s*[A-Za-z0-9-]+)?/gi,
+  /\b\d{1,6}\s+(?:[NSEW]\.?\s+|North\s+|South\s+|East\s+|West\s+|Northeast\s+|Northwest\s+|Southeast\s+|Southwest\s+)?[A-Za-z0-9'’.-]+(?:\s+[A-Za-z0-9'’.-]+){0,5}\s+(?:street|st\.?|avenue|ave\.?|road|rd\.?|boulevard|blvd\.?|drive|dr\.?|lane|ln\.?|court|ct\.?|place|pl\.?|way|parkway|pkwy\.?|circle|cir\.?|terrace|ter\.?|trail|trl\.?|highway|hwy\.?|expressway|expy\.?|plaza|sq\.?|square)\b(?:\s*(?:#|apt\.?|apartment|unit|suite|ste\.?|floor|fl\.?)\s*[A-Za-z0-9-]+)?(?:\s*,\s*[A-Za-z][A-Za-z .'-]{1,40}\s*,\s*(?:AL|AK|AS|AZ|AR|CA|CO|CT|DC|DE|FL|GA|GU|HI|IA|ID|IL|IN|KS|KY|LA|MA|MD|ME|MI|MN|MO|MS|MT|NC|ND|NE|NH|NJ|NM|NV|NY|OH|OK|OR|PA|PR|RI|SC|SD|TN|TX|UT|VA|VI|VT|WA|WI|WV|WY)(?:\s+\d{5}(?:-\d{4})?)?)?/gi,
   /\b\d{1,6}\s+[A-Za-z0-9'’.-]+(?:\s+[A-Za-z0-9'’.-]+){0,5}\s*,\s*[A-Za-z][A-Za-z .'-]{1,40}\s*,\s*(?:AL|AK|AS|AZ|AR|CA|CO|CT|DC|DE|FL|GA|GU|HI|IA|ID|IL|IN|KS|KY|LA|MA|MD|ME|MI|MN|MO|MS|MT|NC|ND|NE|NH|NJ|NM|NV|NY|OH|OK|OR|PA|PR|RI|SC|SD|TN|TX|UT|VA|VI|VT|WA|WI|WV|WY)\s+\d{5}(?:-\d{4})?\b/gi,
+];
+
+const PHONE_SUPPLEMENTAL_PATTERNS = [
+  /(?<![\w-])(?:\+?1[-_.\s]?)?\(\d{3}\)\s*\d{3}[-_.\s]?\d{4}\b/g,
+  /(?<![\w-])(?:\+?1[-_.\s]?)?\d{3}[-_.\s]\d{3}[-_.\s]\d{4}\b/g,
 ];
 
 // Mirrors pii-paladin-lite v1.0.1 browser patterns so detection behavior stays aligned with the library.
@@ -102,7 +107,7 @@ const PII_PALADIN_LITE_PATTERNS = [
   { entity_type: "ID", score: 0.84, regex: /\b[A-Z]{1,2}[0-9]{6,9}\b/g },
   { entity_type: "FINANCIAL_INFORMATION", score: 0.8, regex: /\b\d{8,17}\b/g },
   { entity_type: "ID", score: 0.82, regex: /\b(0[1-9]|1[0-2])[\/\-](0[1-9]|[12]\d|3[01])[\/\-](19|20)\d{2}\b|\b(19|20)\d{2}[\/\-](0[1-9]|1[0-2])[\/\-](0[1-9]|[12]\d|3[01])\b/g },
-  { entity_type: "ADDRESS", score: 0.9, regex: /\b\d+\s+[A-Za-z\s]+(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Drive|Dr|Lane|Ln|Way|Court|Ct|Place|Pl|Circle|Cir)\b/gi },
+  { entity_type: "ADDRESS", score: 0.9, regex: /\b\d+\s+[A-Za-z\s]+(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Drive|Dr|Lane|Ln|Way|Court|Ct|Place|Pl|Circle|Cir)\b(?:\s*,\s*[A-Za-z][A-Za-z .'-]{1,40}\s*,\s*(?:AL|AK|AS|AZ|AR|CA|CO|CT|DC|DE|FL|GA|GU|HI|IA|ID|IL|IN|KS|KY|LA|MA|MD|ME|MI|MN|MO|MS|MT|NC|ND|NE|NH|NJ|NM|NV|NY|OH|OK|OR|PA|PR|RI|SC|SD|TN|TX|UT|VA|VI|VT|WA|WI|WV|WY)(?:\s+\d{5}(?:-\d{4})?)?)?/gi },
   { entity_type: "ADDRESS", score: 0.72, regex: /\b\d{5}(?:-\d{4})?\b/g },
   { entity_type: "ID", score: 0.72, regex: /\b(?:Mr\.|Mrs\.|Ms\.|Dr\.|Prof\.)\s+[A-Z][a-z]+\s+[A-Z][a-z]+\b/g },
   { entity_type: "AFFILIATION", score: 0.7, regex: /\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*\s+(?:Inc|Corp|LLC|Ltd|Company|Co|Corporation|Limited)\b/g },
@@ -256,6 +261,16 @@ function normalizeScore(value, fallback = 0.75) {
     return 1;
   }
   return num;
+}
+
+function summarizeDetectionHits(list) {
+  return (Array.isArray(list) ? list : []).map((item) => ({
+    entity_type: normalizeEntityType(item?.entity_type),
+    text: String(item?.text || ""),
+    start: Number.isFinite(item?.start) ? item.start : null,
+    end: Number.isFinite(item?.end) ? item.end : null,
+    score: normalizeScore(item?.score, 0),
+  }));
 }
 
 function findAllOccurrences(text, needle) {
@@ -1040,6 +1055,7 @@ async function runLocalSensitiveDetection(config, context) {
 
   const patterns = [
     ...PII_PALADIN_LITE_PATTERNS,
+    ...PHONE_SUPPLEMENTAL_PATTERNS.map((regex) => ({ entity_type: "PHONE_NUMBER", score: 0.94, regex })),
     ...ADDRESS_SUPPLEMENTAL_PATTERNS.map((regex) => ({ entity_type: "ADDRESS", score: 0.94, regex })),
     { entity_type: "HEALTH_INFORMATION", score: 0.75, regex: /\b(diabetes|hypertension|asthma|cancer|allergy|medical record|insurance)\b/gi },
     { entity_type: "EDUCATIONAL_RECORD", score: 0.75, regex: /\b(transcript|gpa|degree|diploma|certification|academic record)\b/gi },
@@ -1094,6 +1110,10 @@ async function runLocalSensitiveDetection(config, context) {
     text,
     filterOutDisabledEntityTypes(filterOutGenericLabelHits(deduped)),
   );
+  console.log("[CLEAR][Background] Local detection", {
+    raw_hits: summarizeDetectionHits(deduped),
+    filtered_hits: summarizeDetectionHits(filtered),
+  });
   detectionCache.set(text, filtered);
   if (detectionCache.size > 100) {
     const firstKey = detectionCache.keys().next().value;
@@ -1251,7 +1271,146 @@ function toFirestoreDocument(data) {
   return { fields };
 }
 
-async function writeFirestoreEvent(config, subcollection, data) {
+function toIsoTimestamp(value) {
+  const timestamp = Number(value);
+  if (!Number.isFinite(timestamp) || timestamp <= 0) {
+    return null;
+  }
+  return new Date(timestamp).toISOString();
+}
+
+function toCompactUtcTimestamp(value) {
+  const iso = toIsoTimestamp(value);
+  return iso ? iso.replace(/[-:.]/g, "").toLowerCase() : "unknown-time";
+}
+
+function sanitizeFirestoreIdSegment(value, fallback = "unknown") {
+  const normalized = String(value || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return normalized || fallback;
+}
+
+function sumTelemetryEntityCount(entityCountMap) {
+  return Object.values(entityCountMap || {}).reduce((sum, count) => sum + (Number(count) || 0), 0);
+}
+
+function listTelemetryEntityTypes(...entityCountMaps) {
+  const unique = new Set();
+  entityCountMaps.forEach((entityCountMap) => {
+    Object.entries(entityCountMap || {}).forEach(([entityType, count]) => {
+      if ((Number(count) || 0) > 0) {
+        unique.add(entityType);
+      }
+    });
+  });
+  return [...unique].sort();
+}
+
+function inferTelemetryRecordType(subcollection, data) {
+  if (subcollection === "study_attempts") {
+    return "attempt";
+  }
+  if (subcollection === "study_diaries") {
+    return "diary";
+  }
+  if (data?.diary_type) {
+    return "diary";
+  }
+  return "event";
+}
+
+function buildTelemetryRecordKey(subcollection, data, createdAtUnixMs) {
+  const recordType = inferTelemetryRecordType(subcollection, data);
+  const platform = sanitizeFirestoreIdSegment(data?.platform, "unknown-platform");
+  const primaryAction = sanitizeFirestoreIdSegment(
+    data?.user_action || data?.diary_type || data?.trigger_source || recordType,
+    recordType,
+  );
+  const timeKey = toCompactUtcTimestamp(
+    data?.decision_at_unix_ms || data?.started_at_unix_ms || createdAtUnixMs,
+  );
+  const host = sanitizeFirestoreIdSegment(data?.host || data?.pageHost, "unknown-host");
+  const attemptSuffix = sanitizeFirestoreIdSegment(String(data?.attempt_id || "").slice(-8), "no-attempt");
+  return `${recordType}--${platform}--${primaryAction}--${timeKey}--${host}--${attemptSuffix}`.slice(0, 180);
+}
+
+function buildTelemetryRecordLabel(subcollection, data, createdAtUnixMs) {
+  const platform = String(data?.platform || "unknown").toUpperCase();
+  const recordType = inferTelemetryRecordType(subcollection, data);
+  const action = String(data?.user_action || data?.diary_type || data?.trigger_source || recordType)
+    .replace(/_/g, " ")
+    .trim();
+  const host = String(data?.host || data?.pageHost || "unknown host").trim();
+  const iso = toIsoTimestamp(data?.decision_at_unix_ms || data?.started_at_unix_ms || createdAtUnixMs) || "unknown time";
+  return `${platform} ${recordType}: ${action} @ ${host} (${iso})`;
+}
+
+function buildTelemetryEnvelope(subcollection, data, pageHost, createdAtUnixMs) {
+  const recordType = inferTelemetryRecordType(subcollection, data);
+  const preCounts = data?.num_entities_by_type_pre || {};
+  const postCounts = data?.num_entities_by_type_post || {};
+  const peakCounts = data?.max_num_entities_by_type_observed || {};
+  const entityTypes = listTelemetryEntityTypes(preCounts, postCounts, peakCounts);
+  const attemptId = String(data?.attempt_id || "").trim() || null;
+  const participantId = String(data?.participant_id || "").trim() || null;
+  const recordKey = buildTelemetryRecordKey(subcollection, { ...data, pageHost }, createdAtUnixMs);
+
+  return {
+    ...data,
+    pageHost,
+    createdAtUnixMs,
+    created_at: toIsoTimestamp(createdAtUnixMs),
+    record_type: recordType,
+    record_key: recordKey,
+    record_label: buildTelemetryRecordLabel(subcollection, { ...data, pageHost }, createdAtUnixMs),
+    source: {
+      platform: data?.platform || null,
+      host: data?.host || pageHost || null,
+      page_host: pageHost || null,
+      trigger_source: data?.trigger_source || null,
+      subcollection,
+    },
+    attempt: {
+      attempt_id: attemptId,
+      attempt_label: attemptId ? `${String(data?.platform || "unknown").toUpperCase()} attempt ${attemptId}` : null,
+      user_action: data?.user_action || null,
+      warning_triggered: data?.warning_triggered ?? null,
+      warning_missed: data?.warning_missed ?? null,
+      warning_exposure_index: data?.warning_exposure_index ?? null,
+      submitted: data?.submitted ?? null,
+      input_mode: data?.input_mode || null,
+    },
+    participant: {
+      participant_id: participantId,
+      firebase_uid: data?.firebase_uid || null,
+    },
+    timestamps: {
+      created_at: toIsoTimestamp(createdAtUnixMs),
+      started_at: data?.started_at || toIsoTimestamp(data?.started_at_unix_ms),
+      decision_at: data?.decision_at || toIsoTimestamp(data?.decision_at_unix_ms),
+      started_at_unix_ms: data?.started_at_unix_ms ?? null,
+      decision_at_unix_ms: data?.decision_at_unix_ms ?? null,
+    },
+    pii_summary: {
+      detected_types: entityTypes,
+      pre_total: sumTelemetryEntityCount(preCounts),
+      post_total: sumTelemetryEntityCount(postCounts),
+      peak_total: sumTelemetryEntityCount(peakCounts),
+      distinct_type_count: entityTypes.length,
+      pre_counts: preCounts,
+      post_counts: postCounts,
+      peak_counts: peakCounts,
+      final_risk_detected: data?.final_risk_detected ?? null,
+      edit_after_warning: data?.edit_after_warning ?? null,
+      edit_delta: data?.edit_delta ?? null,
+    },
+  };
+}
+
+async function writeFirestoreEvent(config, subcollection, data, options = {}) {
   if (!shouldEnableFirebaseLogging(config)) {
     return;
   }
@@ -1275,14 +1434,18 @@ async function writeFirestoreEvent(config, subcollection, data) {
     firebase_uid: uid,
     participant_id: participantId,
   };
+  const documentId = String(options?.documentId || "").trim();
 
-  const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+  const endpoint = new URL(`https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
     projectId,
   )}/databases/(default)/documents/users/${encodeURIComponent(uid)}/${encodeURIComponent(
     subcollection,
-  )}`;
+  )}`);
+  if (documentId) {
+    endpoint.searchParams.set("documentId", documentId);
+  }
 
-  await fetch(endpoint, {
+  await fetch(endpoint.toString(), {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -1292,9 +1455,9 @@ async function writeFirestoreEvent(config, subcollection, data) {
   });
 }
 
-async function safeWriteFirestoreEvent(config, subcollection, data) {
+async function safeWriteFirestoreEvent(config, subcollection, data, options = {}) {
   try {
-    await writeFirestoreEvent(config, subcollection, data);
+    await writeFirestoreEvent(config, subcollection, data, options);
     return true;
   } catch (error) {
     console.warn(
@@ -1350,6 +1513,7 @@ async function handleLogTelemetry(config, payload, sender) {
   const subcollection = sanitizeTelemetrySubcollection(payload?.subcollection);
   const rawData = payload?.data && typeof payload.data === "object" ? payload.data : {};
   const data = sanitizeTelemetryData(rawData) || {};
+  const createdAtUnixMs = Date.now();
 
   let pageHost = null;
   try {
@@ -1358,10 +1522,9 @@ async function handleLogTelemetry(config, payload, sender) {
     pageHost = null;
   }
 
-  const logged = await safeWriteFirestoreEvent(config, subcollection, {
-    ...data,
-    createdAtUnixMs: Date.now(),
-    pageHost,
+  const enrichedData = buildTelemetryEnvelope(subcollection, data, pageHost, createdAtUnixMs);
+  const logged = await safeWriteFirestoreEvent(config, subcollection, enrichedData, {
+    documentId: enrichedData.record_key,
   });
 
   return { logged, subcollection };

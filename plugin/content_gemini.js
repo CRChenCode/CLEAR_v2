@@ -12,8 +12,8 @@ const GEMINI_SUBMIT_SELECTORS = [
 ];
 const GEMINI_SUBMIT_SELECTOR = GEMINI_SUBMIT_SELECTORS.join(', ');
 const GEMINI_INTERCEPT_POPUP_ID = 'clearGeminiInterceptPopup';
-const GEMINI_INTERCEPT_POPUP_COMPACT_WIDTH = 280;
-const GEMINI_INTERCEPT_POPUP_WIDTH_RATIO = 0.91;
+const GEMINI_INTERCEPT_POPUP_COMPACT_WIDTH = 248;
+const GEMINI_INTERCEPT_POPUP_WIDTH_RATIO = 0.82;
 let allowNextGeminiSend = false;
 let isGeminiInterceptionRunning = false;
 const CLEAR_WARNING_COUNTER_KEY = "clearStudyWarningExposureCount";
@@ -21,7 +21,7 @@ const CLEAR_DIARY_DAILY_KEY_PREFIX = "clearDiaryDailySummaryAsked";
 const CLEAR_DIARY_LAST_SHOWN_KEY_PREFIX = "clearDiaryLastShownAt";
 const CLEAR_DIARY_DAILY_COUNT_KEY_PREFIX = "clearDiaryDailyPromptCount";
 const CLEAR_DIARY_COOLDOWN_MS = 5 * 60 * 1000;
-const CLEAR_DIARY_MAX_PROMPTS_PER_DAY = 10;
+const CLEAR_DIARY_MAX_PROMPTS_PER_DAY = 3;
 const CLEAR_DAILY_SUMMARY_START_HOUR = 19;
 const CLEAR_DEFAULT_TASK_CONTEXT = "other";
 const PARTICIPANT_ID_KEY = "clearParticipantId";
@@ -80,6 +80,18 @@ const runDetectionPipeline = (context, rawSensitiveInfo) => {
   }
   return Array.isArray(rawSensitiveInfo) ? rawSensitiveInfo : [];
 };
+
+const summarizeGeminiSensitiveInfo = (list) => (
+  Array.isArray(list)
+    ? list.map((item) => ({
+        entity_type: item?.entity_type || "",
+        text: String(item?.text || ""),
+        score: item?.score,
+        start: Number.isFinite(item?.start) ? item.start : null,
+        end: Number.isFinite(item?.end) ? item.end : null,
+      }))
+    : []
+);
 
 function createAttemptId() {
   const randomPart = Math.random().toString(36).slice(2, 10);
@@ -1022,7 +1034,7 @@ async function showGeminiEventDiary(context) {
 
     if (step.kind === "know_more") {
       const qName = "clear-diary-addon-know-more";
-      addQuestionTitle(block, "Why did you click \"Know more\"?");
+      addQuestionTitle(block, "Why did you click \"Learn more\"?");
       buildQuestionOptions(block, qName, [
         "I wanted to understand why it was flagged.",
         "I wanted to know how serious the risk was.",
@@ -1447,8 +1459,62 @@ function getCurrentEmailElement() {
   return document.querySelector('.a3s.aiL');
 }
 
+function isGeminiVisibleTextNode(node) {
+  if (!node?.nodeValue?.length) {
+    return false;
+  }
+  const parentElement = node.parentElement;
+  if (!parentElement || parentElement.closest('.highlight-sensitive')) {
+    return false;
+  }
+  if (parentElement.closest('script, style, noscript, template, [hidden], [aria-hidden="true"]')) {
+    return false;
+  }
+  let currentElement = parentElement;
+  while (currentElement && currentElement.nodeType === Node.ELEMENT_NODE) {
+    const computed = window.getComputedStyle(currentElement);
+    if (computed.display === 'none' || computed.visibility === 'hidden') {
+      return false;
+    }
+    currentElement = currentElement.parentElement;
+  }
+  return true;
+}
+
+function collectGeminiVisibleTextEntries(element) {
+  const entries = [];
+  if (!element) {
+    return entries;
+  }
+  const walker = document.createTreeWalker(
+    element,
+    NodeFilter.SHOW_TEXT,
+    {
+      acceptNode(node) {
+        return isGeminiVisibleTextNode(node) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+      },
+    },
+  );
+
+  let currentNode;
+  let currentOffset = 0;
+  while ((currentNode = walker.nextNode())) {
+    const text = currentNode.nodeValue || '';
+    const length = text.length;
+    entries.push({
+      node: currentNode,
+      text,
+      start: currentOffset,
+      end: currentOffset + length,
+    });
+    currentOffset += length;
+  }
+
+  return entries;
+}
+
 function getGeminiEmailText(element) {
-  return String(element?.textContent || "");
+  return collectGeminiVisibleTextEntries(element).map((entry) => entry.text).join('');
 }
 
 function normalizeGeminiEntityType(value) {
@@ -1617,6 +1683,84 @@ function shouldFilterGeminiHitInFooterOrSignature(text, item, blockText) {
 
   const value = String(item?.text || "").trim().toLowerCase();
   const localBlock = String(blockText || "").toLowerCase();
+  const signatureSignals = [
+    "best regards",
+    "regards,",
+    "kind regards",
+    "thanks,",
+    "thank you,",
+    "sincerely,",
+    "cheers,",
+    "sent from my iphone",
+    "sent from my ipad",
+    "sent from my mobile device",
+  ];
+  const businessSignals = [
+    " llc",
+    " inc",
+    " corp",
+    " ltd",
+    "company",
+    "store",
+    "showroom",
+    "office",
+    "suite",
+    "floor",
+    "plaza",
+    "boulevard",
+    "website",
+    "instagram",
+    "facebook",
+    "linkedin",
+    "x.com",
+  ];
+  const supportSignals = [
+    "customer support",
+    "customer service",
+    "support center",
+    "help center",
+    "contact us",
+    "call now",
+    "visit our store",
+  ];
+  const businessContactSignals = [
+    " llc",
+    " inc",
+    " corp",
+    " ltd",
+    "company",
+    "store",
+    "showroom",
+    "office",
+    "website",
+    "instagram",
+    "facebook",
+    "linkedin",
+    "x.com",
+  ];
+  const personalContextSignals = [
+    " his ",
+    " her ",
+    " my ",
+    " our ",
+    "temporary contact number",
+    "temporary phone number",
+  ];
+  const hasSignatureSignal = blockHasAnySignal(localBlock, signatureSignals);
+  const hasBusinessSignal = blockHasAnySignal(localBlock, businessSignals);
+  const hasBusinessContactSignal = blockHasAnySignal(localBlock, businessContactSignals);
+  const hasSupportSignal = blockHasAnySignal(localBlock, supportSignals);
+  const hasPersonalContextSignal = blockHasAnySignal(localBlock, personalContextSignals);
+  const hasContactLabel = (
+    localBlock.includes("phone") ||
+    localBlock.includes("tel") ||
+    localBlock.includes("email")
+  );
+  const isLikelyBusinessContactBlock = (
+    hasBusinessContactSignal ||
+    hasSupportSignal ||
+    (hasSignatureSignal && hasContactLabel && !hasPersonalContextSignal && (hasBusinessContactSignal || hasSupportSignal))
+  );
 
   if (entityType === "EMAIL") {
     if (
@@ -1644,8 +1788,16 @@ function shouldFilterGeminiHitInFooterOrSignature(text, item, blockText) {
     );
   }
 
-  if (entityType === "PHONE_NUMBER" || entityType === "ADDRESS" || entityType === "AFFILIATION") {
-    return true;
+  if (entityType === "PHONE_NUMBER") {
+    return isLikelyBusinessContactBlock;
+  }
+
+  if (entityType === "ADDRESS") {
+    return hasBusinessContactSignal || hasSupportSignal;
+  }
+
+  if (entityType === "AFFILIATION") {
+    return (hasBusinessContactSignal || hasSupportSignal) && !hasSignatureSignal;
   }
 
   return false;
@@ -1688,6 +1840,10 @@ function clearSensitiveHighlight() {
 function removeGeminiInterceptPopup() {
   const existingPopup = document.getElementById(GEMINI_INTERCEPT_POPUP_ID);
   if (existingPopup) {
+    if (existingPopup._clearLayoutFrame) {
+      cancelAnimationFrame(existingPopup._clearLayoutFrame);
+      existingPopup._clearLayoutFrame = null;
+    }
     existingPopup.remove();
   }
 }
@@ -1706,14 +1862,20 @@ async function fetchGeminiKnowMoreData(sensitiveInfo) {
   return Promise.all(fetchPromises);
 }
 
-function buildGeminiKnowMoreContent(details, idPrefix) {
+function buildGeminiKnowMoreContent(details, idPrefix, onCollapse) {
   const wrapper = document.createElement('div');
+  wrapper.className = 'clear-gemini-know-more';
   if (!details || details.length === 0) {
-    wrapper.textContent = 'No detailed policy/risk information available.';
+    wrapper.innerHTML = '<div class="clear-gemini-empty-state">No detailed policy or risk information available.</div>';
     return wrapper;
   }
 
-  let tabHTML = '<div class="tabs">';
+  let tabHTML = `<div class="tabs">
+    <button type="button" class="clear-gemini-collapse" aria-label="Collapse details">
+      <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M15 18l-6-6 6-6"></path>
+      </svg>
+    </button>`;
   let contentHTML = '';
 
   details.forEach((item, index) => {
@@ -1724,37 +1886,43 @@ function buildGeminiKnowMoreContent(details, idPrefix) {
       ? Number(item.data.policy_match_count)
       : (item?.data?.facts || []).length;
 
-    let cardHTML = `<div id='cards_title' style="margin-bottom: 8px;">The sensitive information <span style="background-color: orange; border-radius: 4px; padding: 2px 2px 2px 2px;"><strong>${item.entityType}</strong></span> appears at least <strong>${policyCount}</strong> times in the privacy policy.</div><div class="dashboard">`;
-    let cardFact = `<div class="card cardFact"><div "style="font-size: 18px;"><strong>Policy snippets</strong></div>`;
-    let cardRisk = `<div class="card cardRisk"><div "style="font-size: 18px;"><strong>Potential risks</strong></div>`;
+    let cardHTML = `<div class="dashboard">`;
+    let cardFact = `<div class="card cardFact"><div class="clear-gemini-section-title">Policy Snippets</div>`;
+    let cardRisk = `<div class="card cardRisk"><div class="clear-gemini-section-title">Potential Risks</div>`;
 
     (item?.data?.facts || []).forEach((fact, factIndex) => {
       cardFact += `
-        <strong>Data accessor:</strong> ${fact.accessor}<br/>
-        <div style="font-size: 14px;"><strong>Reason:</strong> ${fact.reason}</div>
-        <button type="button" class="togglePolicy" data-id="${idPrefix}-policy${index}_${factIndex}" style="color: gray; font-size: 14px; line-height: 1.5; text-decoration: none; background: transparent; border: none; padding: 0; cursor: pointer;">Refer to original text</button><br/>
-        <span class="policyContent" id="${idPrefix}-policy${index}_${factIndex}" style="display: none; color: gray; font-size: 14px; line-height: 1.5; padding-left: 20px;">
+        <div class="clear-gemini-item">
+          <div class="clear-gemini-meta">Data accessor</div>
+          <div class="clear-gemini-body">${fact.accessor}</div>
+          <div class="clear-gemini-meta" style="margin-top: 10px;">Reason</div>
+          <div class="clear-gemini-body">${fact.reason}</div>
+          <button type="button" class="togglePolicy clear-gemini-toggle" data-id="${idPrefix}-policy${index}_${factIndex}">Refer to original text</button>
+          <span class="policyContent clear-gemini-detail" id="${idPrefix}-policy${index}_${factIndex}">
           ${highlightMatch(fact.fact || '', fact.fact_match || '')}
-        </span>
+          </span>
+        </div>
       `;
     });
     if ((item?.data?.facts || []).length === 0) {
-      cardFact += '<div style="margin-top: 8px;">No policy snippets returned.</div>';
+      cardFact += '<div class="clear-gemini-empty-state">No policy snippets returned.</div>';
     }
     cardFact += `</div>`;
 
     (item?.data?.risks || []).forEach((risk, riskIndex) => {
       cardRisk += `
-        <span style="background-color: red; color: white; border-radius: 4px; padding: 2px 2px 2px 2px; font-weight: bold;">${risk.risk_type}</span><br/>
-        ${risk.risk}<br/>
-        <button type="button" class="toggleRisk" data-id="${idPrefix}-riskExp${index}_${riskIndex}" style="color: gray; font-size: 14px; line-height: 1.5; text-decoration: none; background: transparent; border: none; padding: 0; cursor: pointer;">Detailed explanation</button><br/>
-        <span class="riskContent" id="${idPrefix}-riskExp${index}_${riskIndex}" style="display: none; color: gray; font-size: 14px; line-height: 1.5; padding-left: 20px;">
+        <div class="clear-gemini-item">
+          <span class="clear-gemini-risk-badge">${risk.risk_type}</span>
+          <div class="clear-gemini-body">${risk.risk}</div>
+          <button type="button" class="toggleRisk clear-gemini-toggle" data-id="${idPrefix}-riskExp${index}_${riskIndex}">Detailed explanation</button>
+          <span class="riskContent clear-gemini-detail" id="${idPrefix}-riskExp${index}_${riskIndex}">
           ${risk.explanation || ''}
-        </span>
+          </span>
+        </div>
       `;
     });
     if ((item?.data?.risks || []).length === 0) {
-      cardRisk += '<div style="margin-top: 8px;">No risk analysis returned.</div>';
+      cardRisk += '<div class="clear-gemini-empty-state">No risk analysis returned.</div>';
     }
     cardRisk += `</div>`;
 
@@ -1766,6 +1934,13 @@ function buildGeminiKnowMoreContent(details, idPrefix) {
 
   tabHTML += '</div>';
   wrapper.innerHTML = tabHTML + contentHTML;
+
+  const collapseButton = wrapper.querySelector('.clear-gemini-collapse');
+  if (collapseButton) {
+    collapseButton.addEventListener('click', () => {
+      onCollapse?.();
+    });
+  }
 
   const tabs = wrapper.querySelectorAll('.tab');
   const tabContents = wrapper.querySelectorAll('.tab-content');
@@ -1805,28 +1980,32 @@ function showGeminiInterceptPopup(anchorElement, sensitiveInfo, attemptBase, onC
     : GEMINI_INTERCEPT_POPUP_COMPACT_WIDTH;
   const popup = document.createElement('div');
   popup.id = GEMINI_INTERCEPT_POPUP_ID;
+  popup.className = 'clear-gemini-popup';
   popup.style.position = 'fixed';
-  popup.style.backgroundColor = '#f2f2f2';
-  popup.style.border = '1px solid #c8c8c8';
-  popup.style.borderRadius = '10px';
+  popup.style.background = '#f8fafc';
+  popup.style.border = '1px solid rgba(148, 163, 184, 0.26)';
+  popup.style.borderRadius = '14px';
   popup.style.padding = '12px';
   popup.style.fontSize = '13px';
   popup.style.zIndex = '999999';
-  popup.style.boxShadow = '0 6px 16px rgba(0, 0, 0, 0.15)';
+  popup.style.boxShadow = '0 10px 24px rgba(15, 23, 42, 0.10)';
 
   const applyAnchoredLayout = () => {
     const rect = (composerAnchor || anchorElement || null)?.getBoundingClientRect?.() || anchorRect;
     const gap = isKnowMoreView ? 8 : 20;
-    const popupHeight = popup.offsetHeight || 0;
+    const viewportPadding = 16;
+    const availableAbove = Math.max(120, (rect?.top || 0) - viewportPadding - gap);
+    const availableBelow = Math.max(120, window.innerHeight - (rect?.bottom || 0) - viewportPadding - gap);
+    const placeAbove = availableAbove > availableBelow;
+    const maxHeight = Math.max(160, placeAbove ? availableAbove : availableBelow);
+    const popupHeight = Math.min(popup.offsetHeight || 0, maxHeight);
     const width = Math.min(popupWidth, window.innerWidth - 32);
     const left = rect
       ? Math.max(16, Math.min(rect.left, window.innerWidth - width - 16))
       : Math.max(16, window.innerWidth - width - 16);
-    const aboveTop = rect ? rect.top - popupHeight - gap : 16;
-    const belowTop = rect ? rect.bottom + gap : 16;
-    const top = aboveTop >= 16
-      ? aboveTop
-      : Math.min(Math.max(16, belowTop), Math.max(16, window.innerHeight - popupHeight - 16));
+    const top = placeAbove
+      ? Math.max(viewportPadding, (rect?.top || viewportPadding) - popupHeight - gap)
+      : Math.min(window.innerHeight - viewportPadding - popupHeight, (rect?.bottom || viewportPadding) + gap);
     popup.style.right = '';
     popup.style.bottom = '';
     popup.style.transform = '';
@@ -1834,28 +2013,53 @@ function showGeminiInterceptPopup(anchorElement, sensitiveInfo, attemptBase, onC
     popup.style.top = `${top}px`;
     popup.style.width = `${popupWidth}px`;
     popup.style.maxWidth = 'calc(100vw - 32px)';
+    popup.style.maxHeight = `${Math.floor(maxHeight)}px`;
   };
 
   const switchToCompactView = () => {
+    title.style.display = '';
     popup.style.maxHeight = 'none';
     applyAnchoredLayout();
   };
 
   const switchToKnowMoreView = () => {
+    title.style.display = 'none';
     const rect = (composerAnchor || anchorElement || null)?.getBoundingClientRect?.() || anchorRect;
-    const popupHeight = popup.offsetHeight || 0;
-    const spaceAbove = rect ? Math.max(0, rect.top - 24) : Math.max(220, window.innerHeight - 48);
-    const spaceBelow = rect ? Math.max(0, window.innerHeight - rect.bottom - 24) : Math.max(220, window.innerHeight - 48);
-    const preferredHeight = rect && rect.top - popupHeight - 8 >= 16 ? spaceAbove : spaceBelow;
-    popup.style.maxHeight = `${Math.max(220, preferredHeight)}px`;
+    const viewportPadding = 12;
+    const spaceAbove = rect ? Math.max(220, rect.top - viewportPadding) : Math.max(260, window.innerHeight - 24);
+    const spaceBelow = rect ? Math.max(220, window.innerHeight - rect.bottom - viewportPadding) : Math.max(260, window.innerHeight - 24);
+    const preferredHeight = spaceAbove > spaceBelow ? spaceAbove : spaceBelow;
+    const expandedHeight = Math.min(window.innerHeight - viewportPadding * 2, Math.max(260, preferredHeight));
+    popup.style.maxHeight = `${expandedHeight}px`;
+    knowMoreContainer.style.maxHeight = `${Math.max(180, expandedHeight - 72)}px`;
     applyAnchoredLayout();
   };
 
+  const startPopupFollowLoop = () => {
+    if (popup._clearLayoutFrame) {
+      cancelAnimationFrame(popup._clearLayoutFrame);
+    }
+    const tick = () => {
+      if (!popup.isConnected) {
+        popup._clearLayoutFrame = null;
+        return;
+      }
+      if (isKnowMoreView) {
+        switchToKnowMoreView();
+      } else {
+        switchToCompactView();
+      }
+      popup._clearLayoutFrame = requestAnimationFrame(tick);
+    };
+    popup._clearLayoutFrame = requestAnimationFrame(tick);
+  };
+
   const title = document.createElement('div');
-  title.textContent = 'Sensitive information detected in this email';
-  title.style.fontSize = '13px';
-  title.style.fontWeight = '600';
-  title.style.marginBottom = '8px';
+  title.className = 'clear-gemini-title-wrap';
+  title.innerHTML = `<div class="clear-gemini-inline">
+    <span class="clear-gemini-icon">⚠</span>
+    <div class="clear-gemini-title">Sensitive information detected in this email:</div>
+  </div>`;
 
   let knowMoreClicked = false;
   let openedEvidence = false;
@@ -1864,14 +2068,7 @@ function showGeminiInterceptPopup(anchorElement, sensitiveInfo, attemptBase, onC
 
   const closeButton = document.createElement('button');
   closeButton.innerHTML = '&times;';
-  closeButton.style.position = 'absolute';
-  closeButton.style.top = '6px';
-  closeButton.style.right = '10px';
-  closeButton.style.border = 'none';
-  closeButton.style.background = 'transparent';
-  closeButton.style.cursor = 'pointer';
-  closeButton.style.fontSize = '18px';
-  closeButton.style.lineHeight = '1';
+  closeButton.className = 'clear-gemini-close';
   const finalizeAttempt = async (userAction, submitted) => {
     if (finalized) {
       return;
@@ -1938,26 +2135,24 @@ function showGeminiInterceptPopup(anchorElement, sensitiveInfo, attemptBase, onC
 
   const entityTypes = [...new Set((sensitiveInfo || []).map((item) => item.entity_type).filter(Boolean))];
   const details = document.createElement('div');
-  details.style.fontSize = '12px';
-  details.style.marginBottom = '10px';
-  details.textContent = entityTypes.length > 0
-    ? `Types: ${entityTypes.join(', ')}`
-    : 'Types: Unknown';
+  details.className = 'clear-gemini-chip-row';
+  details.innerHTML = entityTypes.length > 0
+    ? entityTypes.map((type) => `<span class="clear-gemini-chip">${type}</span>`).join('')
+    : '<span class="clear-gemini-chip">Unknown</span>';
 
   const actions = document.createElement('div');
-  actions.style.display = 'flex';
-  actions.style.justifyContent = 'space-between';
-  actions.style.gap = '8px';
-  actions.style.alignItems = 'center';
+  actions.className = 'clear-gemini-actions';
 
   let knowMoreDetailsCache = null;
   let isKnowMoreView = false;
   const contentContainer = document.createElement('div');
   const summaryContainer = document.createElement('div');
+  summaryContainer.className = 'clear-gemini-summary';
   summaryContainer.appendChild(details);
   contentContainer.appendChild(summaryContainer);
 
   const knowMoreContainer = document.createElement('div');
+  knowMoreContainer.className = 'clear-gemini-know-more-shell';
   knowMoreContainer.style.display = 'none';
   knowMoreContainer.style.maxHeight = `${Math.max(120, window.innerHeight - 180)}px`;
   knowMoreContainer.style.overflow = 'auto';
@@ -1965,23 +2160,13 @@ function showGeminiInterceptPopup(anchorElement, sensitiveInfo, attemptBase, onC
 
   const idPrefix = `clearGeminiIntercept-${Date.now()}`;
   const knowMoreButton = document.createElement('button');
-  knowMoreButton.textContent = 'Know More...';
-  knowMoreButton.style.border = 'none';
-  knowMoreButton.style.background = 'transparent';
-  knowMoreButton.style.color = 'gray';
-  knowMoreButton.style.fontSize = '12px';
-  knowMoreButton.style.padding = '0';
-  knowMoreButton.style.cursor = 'pointer';
-  knowMoreButton.addEventListener('mouseenter', function() {
-    this.style.color = 'black';
-  });
-  knowMoreButton.addEventListener('mouseleave', function() {
-    this.style.color = 'gray';
-  });
+  knowMoreButton.textContent = 'Learn More';
+  knowMoreButton.className = 'clear-gemini-button';
   knowMoreButton.addEventListener('click', async () => {
     if (isKnowMoreView) {
       isKnowMoreView = false;
-      knowMoreButton.textContent = 'Know More...';
+      knowMoreButton.textContent = 'Learn More';
+      knowMoreButton.style.display = '';
       summaryContainer.style.display = 'block';
       knowMoreContainer.style.display = 'none';
       switchToCompactView();
@@ -1996,7 +2181,14 @@ function showGeminiInterceptPopup(anchorElement, sensitiveInfo, attemptBase, onC
         knowMoreDetailsCache = await fetchGeminiKnowMoreData(sensitiveInfo);
       }
       knowMoreContainer.innerHTML = '';
-      knowMoreContainer.appendChild(buildGeminiKnowMoreContent(knowMoreDetailsCache, idPrefix));
+      knowMoreContainer.appendChild(buildGeminiKnowMoreContent(knowMoreDetailsCache, idPrefix, () => {
+        isKnowMoreView = false;
+        knowMoreButton.textContent = 'Learn More';
+        knowMoreButton.style.display = '';
+        summaryContainer.style.display = 'block';
+        knowMoreContainer.style.display = 'none';
+        switchToCompactView();
+      }));
       knowMoreContainer.onclick = (event) => {
         const targetElement = event.target instanceof Element
           ? event.target
@@ -2008,7 +2200,7 @@ function showGeminiInterceptPopup(anchorElement, sensitiveInfo, attemptBase, onC
           const policyId = togglePolicy.getAttribute('data-id');
           const policyContent = document.getElementById(policyId);
           if (policyContent) {
-            const isHidden = policyContent.style.display === 'none';
+            const isHidden = window.getComputedStyle(policyContent).display === 'none';
             policyContent.style.display = isHidden ? 'block' : 'none';
             togglePolicy.innerText = isHidden ? 'Collapse the text' : 'Refer to original text';
             openedEvidence = true;
@@ -2022,7 +2214,7 @@ function showGeminiInterceptPopup(anchorElement, sensitiveInfo, attemptBase, onC
           const riskId = toggleRisk.getAttribute('data-id');
           const riskContent = document.getElementById(riskId);
           if (riskContent) {
-            const isHidden = riskContent.style.display === 'none';
+            const isHidden = window.getComputedStyle(riskContent).display === 'none';
             riskContent.style.display = isHidden ? 'block' : 'none';
             toggleRisk.innerText = isHidden ? 'Collapse the text' : 'Detailed explanation';
             openedEvidence = true;
@@ -2031,12 +2223,13 @@ function showGeminiInterceptPopup(anchorElement, sensitiveInfo, attemptBase, onC
       };
       summaryContainer.style.display = 'none';
       knowMoreContainer.style.display = 'block';
-      knowMoreButton.textContent = 'Back';
+      knowMoreButton.style.display = 'none';
       isKnowMoreView = true;
       switchToKnowMoreView();
     } catch (error) {
       console.error('Failed to load know more details:', error);
-      knowMoreButton.textContent = 'Know More...';
+      knowMoreButton.textContent = 'Learn More';
+      knowMoreButton.style.display = '';
       isKnowMoreView = false;
       switchToCompactView();
     } finally {
@@ -2046,12 +2239,7 @@ function showGeminiInterceptPopup(anchorElement, sensitiveInfo, attemptBase, onC
 
   const cancelButton = document.createElement('button');
   cancelButton.textContent = 'Cancel';
-  cancelButton.style.border = '1px solid #bbb';
-  cancelButton.style.background = '#fff';
-  cancelButton.style.fontSize = '12px';
-  cancelButton.style.padding = '6px 10px';
-  cancelButton.style.borderRadius = '6px';
-  cancelButton.style.cursor = 'pointer';
+  cancelButton.className = 'clear-gemini-button secondary';
   cancelButton.addEventListener('click', async () => {
     await finalizeAttempt("cancel_warning", false);
     teardownGeminiInterceptPopup();
@@ -2059,13 +2247,7 @@ function showGeminiInterceptPopup(anchorElement, sensitiveInfo, attemptBase, onC
 
   const continueButton = document.createElement('button');
   continueButton.textContent = 'Continue';
-  continueButton.style.border = '1px solid #000';
-  continueButton.style.background = '#000';
-  continueButton.style.color = '#fff';
-  continueButton.style.fontSize = '12px';
-  continueButton.style.padding = '6px 10px';
-  continueButton.style.borderRadius = '6px';
-  continueButton.style.cursor = 'pointer';
+  continueButton.className = 'clear-gemini-button primary';
   continueButton.addEventListener('click', async () => {
     continueButton.disabled = true;
     continueButton.style.opacity = '0.7';
@@ -2078,8 +2260,7 @@ function showGeminiInterceptPopup(anchorElement, sensitiveInfo, attemptBase, onC
   });
 
   const rightActions = document.createElement('div');
-  rightActions.style.display = 'flex';
-  rightActions.style.gap = '8px';
+  rightActions.className = 'clear-gemini-action-group';
   rightActions.appendChild(cancelButton);
   rightActions.appendChild(continueButton);
 
@@ -2096,6 +2277,7 @@ function showGeminiInterceptPopup(anchorElement, sensitiveInfo, attemptBase, onC
     } else {
       switchToCompactView();
     }
+    startPopupFollowLoop();
   });
 }
 
@@ -2298,10 +2480,17 @@ function annotateSensitiveInfo(targetElement) {
 
   return invokeClearApi("getContext", contextData)
   .then(data => {
+    const rawSensitiveInfo = Array.isArray(data?.sensitive_info) ? data.sensitive_info : [];
+    const pipelineSensitiveInfo = runDetectionPipeline(context, rawSensitiveInfo);
     const filteredSensitiveInfo = filterGeminiEmailSensitiveInfo(
       context,
-      runDetectionPipeline(context, data?.sensitive_info),
+      pipelineSensitiveInfo,
     );
+    console.log("[CLEAR][Gemini] Detection chain", {
+      raw_hits: summarizeGeminiSensitiveInfo(rawSensitiveInfo),
+      pipeline_hits: summarizeGeminiSensitiveInfo(pipelineSensitiveInfo),
+      filtered_hits: summarizeGeminiSensitiveInfo(filteredSensitiveInfo),
+    });
     const normalizedData = {
       ...(data || {}),
       sensitive_info: filteredSensitiveInfo,
@@ -2333,35 +2522,7 @@ function highlightSensitiveInfo(element, sensitiveInfo) {
   const normalizeEntityLabel = (value) => String(value || '').trim().toLowerCase().replace(/[\s_-]+/g, '');
   removeHighlight(element);
 
-  const textNodes = [];
-  const walker = document.createTreeWalker(
-    element,
-    NodeFilter.SHOW_TEXT,
-    {
-      acceptNode(node) {
-        if (!node?.nodeValue?.length) {
-          return NodeFilter.FILTER_REJECT;
-        }
-        const parentElement = node.parentElement;
-        if (!parentElement || parentElement.closest('.highlight-sensitive')) {
-          return NodeFilter.FILTER_REJECT;
-        }
-        return NodeFilter.FILTER_ACCEPT;
-      },
-    },
-  );
-
-  let currentNode;
-  let currentOffset = 0;
-  while ((currentNode = walker.nextNode())) {
-    const length = currentNode.nodeValue.length;
-    textNodes.push({
-      node: currentNode,
-      start: currentOffset,
-      end: currentOffset + length,
-    });
-    currentOffset += length;
-  }
+  const textNodes = collectGeminiVisibleTextEntries(element);
 
   const wrapSegment = (textNode, startOffset, endOffset, entityType) => {
     if (!textNode?.parentNode || endOffset <= startOffset) {
@@ -2515,47 +2676,297 @@ style.innerHTML = `
       display: grid;
       grid-template-columns: 1fr;
       grid-template-rows: minmax(120px, 1fr) minmax(120px, 1fr);
-      gap: 8px;
-      height: min(46vh, 320px);
-      min-height: 250px;
+      gap: 10px;
+      height: min(44vh, 300px);
+      min-height: 220px;
   }
 
   .card {
-      background-color: #FFF;
-      border: 1px solid black;
-      border-radius: 8px;
-      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+      background: #ffffff;
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      border-radius: 12px;
+      box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
       overflow-y: auto;
-      padding: 8px;
+      padding: 10px;
   }
 
   .cardFact {
-      grid-row: 1 / 2; /* 占用第一行 */
+      grid-row: 1 / 2;
   }
 
   .cardRisk {
-      grid-row: 2 / 3; /* 占用第二行 */
+      grid-row: 2 / 3;
   }
 
   .tabs {
     display: flex;
+    gap: 6px;
     margin-bottom: 10px;
     overflow-x: auto;
     white-space: nowrap;
+    padding-bottom: 2px;
   }
 
   .tab {
-    padding: 5px 10px;
-    margin-right: 5px;
+    padding: 6px 10px;
     cursor: pointer;
-    background-color: #e9e9e9;
-    border: 1px solid #ccc;
-    border-radius: 4px;
+    background: #f8fafc;
+    border: 1px solid rgba(148, 163, 184, 0.32);
+    border-radius: 999px;
+    color: #334155;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    transition: all 120ms ease;
   }
 
   .tab.active {
-    background-color: #000;
+    background: #1e293b;
     color: #fff;
+    border-color: #1e293b;
+    box-shadow: none;
+  }
+
+  .clear-gemini-popup {
+    color: #0f172a;
+    font-family: "Avenir Next", "Segoe UI", "Helvetica Neue", sans-serif;
+  }
+
+  .clear-gemini-title-wrap {
+    padding-right: 32px;
+    margin-bottom: 4px;
+  }
+
+  .clear-gemini-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .clear-gemini-icon {
+    color: #d97706;
+    font-size: 15px;
+    line-height: 1;
+    flex: 0 0 auto;
+  }
+
+  .clear-gemini-title {
+    margin-top: 0;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+
+  .clear-gemini-close {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 999px;
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    background: #ffffff;
+    color: #334155;
+    cursor: pointer;
+    font-size: 18px;
+    line-height: 1;
+    transition: background 120ms ease, transform 120ms ease;
+  }
+
+  .clear-gemini-close:hover {
+    background: #f8fafc;
+    transform: none;
+  }
+
+  .clear-gemini-collapse {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 999px;
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    background: #ffffff;
+    color: #334155;
+    cursor: pointer;
+    padding: 0;
+    transition: background 120ms ease;
+    flex: 0 0 auto;
+  }
+
+  .clear-gemini-collapse:hover {
+    background: #f8fafc;
+  }
+
+  .clear-gemini-summary {
+    margin-bottom: 4px;
+  }
+
+  .clear-gemini-chip-row {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .clear-gemini-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 5px 9px;
+    border-radius: 999px;
+    background: #f8fafc;
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    color: #1e293b;
+    font-size: 11px;
+    font-weight: 700;
+  }
+
+  .clear-gemini-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 8px;
+  }
+
+  .clear-gemini-action-group {
+    display: flex;
+    gap: 6px;
+  }
+
+  .clear-gemini-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border: 1px solid rgba(148, 163, 184, 0.36);
+    background: #ffffff;
+    color: #0f172a;
+    border-radius: 999px;
+    padding: 6px 11px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: transform 120ms ease, box-shadow 120ms ease, border-color 120ms ease;
+  }
+
+  .clear-gemini-button:hover {
+    transform: none;
+    box-shadow: 0 4px 10px rgba(15, 23, 42, 0.05);
+    border-color: rgba(59, 130, 246, 0.24);
+  }
+
+  .clear-gemini-button.secondary {
+    background: transparent;
+    color: #475569;
+  }
+
+  .clear-gemini-button.primary {
+    background: #1e293b;
+    color: #fff;
+    border-color: #1e293b;
+  }
+
+  .clear-gemini-know-more-shell {
+    border-top: 1px solid rgba(226, 232, 240, 0.95);
+    padding-top: 10px;
+  }
+
+  .clear-gemini-caption {
+    margin-bottom: 8px;
+    color: #475569;
+    font-size: 11px;
+    line-height: 1.4;
+  }
+
+  .clear-gemini-section-title {
+    font-size: 12px;
+    font-weight: 800;
+    margin-bottom: 8px;
+    letter-spacing: -0.01em;
+  }
+
+  .clear-gemini-item {
+    padding: 9px;
+    border-radius: 10px;
+    background: #f8fafc;
+    border: 1px solid rgba(226, 232, 240, 0.95);
+    margin-top: 8px;
+  }
+
+  .clear-gemini-item:first-of-type {
+    margin-top: 0;
+  }
+
+  .clear-gemini-meta {
+    font-size: 10px;
+    color: #64748b;
+    margin-bottom: 4px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    font-weight: 700;
+  }
+
+  .clear-gemini-body {
+    font-size: 12px;
+    color: #0f172a;
+    line-height: 1.45;
+  }
+
+  .clear-gemini-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-top: 6px;
+    color: #1d4ed8;
+    font-size: 11px;
+    font-weight: 700;
+    text-decoration: none;
+    background: transparent;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+  }
+
+  .clear-gemini-toggle:hover {
+    color: #1d4ed8;
+  }
+
+  .clear-gemini-detail {
+    display: none;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(226, 232, 240, 0.95);
+    color: #475569;
+    font-size: 11px;
+    line-height: 1.5;
+  }
+
+  .clear-gemini-risk-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: #e2e8f0;
+    color: #334155;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    margin-bottom: 6px;
+  }
+
+  .clear-gemini-empty-state {
+    padding: 10px;
+    border-radius: 10px;
+    background: #f8fafc;
+    border: 1px dashed rgba(148, 163, 184, 0.42);
+    color: #475569;
+    font-size: 11px;
   }
 `;
 document.getElementsByTagName('head')[0].appendChild(style);
