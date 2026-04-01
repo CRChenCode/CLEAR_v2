@@ -1369,6 +1369,111 @@ const GPT_DEFAULT_KNOW_MORE_CONFIG = {
   riskB: "cross-context linkage",
   policyFocus: "fraud and compliance processing",
 };
+const GPT_KNOW_MORE_TYPE_ALIASES = {
+  ADDRESS: "ADDRESS",
+  PHYSICAL_ADDRESS: "ADDRESS",
+  EMAIL: "EMAIL",
+  EMAIL_ADDRESS: "EMAIL",
+  PHONE: "PHONE_NUMBER",
+  PHONE_NUMBER: "PHONE_NUMBER",
+  CONTACT: "PHONE_NUMBER",
+  CONTACT_NUMBER: "PHONE_NUMBER",
+  TELEPHONE: "PHONE_NUMBER",
+  MOBILE_NUMBER: "PHONE_NUMBER",
+  ID: "ID",
+  IDENTIFIER: "ID",
+  IDENTIFIERS: "ID",
+  SSN: "ID",
+  PASSPORT: "ID",
+  DRIVER_LICENSE: "ID",
+  ONLINE_IDENTITY: "ONLINE_IDENTITY",
+  IP: "ONLINE_IDENTITY",
+  IP_ADDRESS: "ONLINE_IDENTITY",
+  USERNAME: "ONLINE_IDENTITY",
+  URL: "ONLINE_IDENTITY",
+  PASSWORD: "ONLINE_IDENTITY",
+  KEY: "ONLINE_IDENTITY",
+  AFFILIATION: "AFFILIATION",
+  ORGANIZATION: "AFFILIATION",
+  COMPANY: "AFFILIATION",
+  SCHOOL: "AFFILIATION",
+  UNIVERSITY: "AFFILIATION",
+  HEALTH_INFORMATION: "HEALTH_INFORMATION",
+  HEALTH: "HEALTH_INFORMATION",
+  MEDICAL: "HEALTH_INFORMATION",
+  FINANCIAL_INFORMATION: "FINANCIAL_INFORMATION",
+  FINANCIAL: "FINANCIAL_INFORMATION",
+  CREDIT_CARD: "FINANCIAL_INFORMATION",
+  BANK_ACCOUNT: "FINANCIAL_INFORMATION",
+  EDUCATIONAL_RECORD: "EDUCATIONAL_RECORD",
+  EDUCATION: "EDUCATIONAL_RECORD",
+  ACADEMIC_RECORD: "EDUCATIONAL_RECORD",
+};
+const GPT_FALLBACK_KNOW_MORE_CONFIGS = {
+  ADDRESS: {
+    label: "Address",
+    useCase: "service delivery and account verification",
+    riskA: "physical profiling",
+    riskB: "cross-context linkage",
+    policyFocus: "location and contact handling",
+  },
+  EMAIL: {
+    label: "Email",
+    useCase: "account communication and security alerts",
+    riskA: "targeted phishing",
+    riskB: "identity linkage across services",
+    policyFocus: "account communication metadata",
+  },
+  PHONE_NUMBER: {
+    label: "Phone Number",
+    useCase: "account recovery and contact verification",
+    riskA: "SIM-swap social engineering",
+    riskB: "contact graph inference",
+    policyFocus: "recovery and verification flows",
+  },
+  ID: {
+    label: "ID",
+    useCase: "identity validation and fraud prevention",
+    riskA: "identity theft impact",
+    riskB: "high-risk compliance disclosure",
+    policyFocus: "fraud and compliance processing",
+  },
+  ONLINE_IDENTITY: {
+    label: "Online Identity",
+    useCase: "service integrity and abuse prevention",
+    riskA: "behavioral tracking",
+    riskB: "persistent profile building",
+    policyFocus: "technical identifiers and telemetry",
+  },
+  AFFILIATION: {
+    label: "Affiliation",
+    useCase: "organization-scoped service features",
+    riskA: "organizational profiling",
+    riskB: "role-based sensitivity exposure",
+    policyFocus: "enterprise and workspace account handling",
+  },
+  HEALTH_INFORMATION: {
+    label: "Health Information",
+    useCase: "support and service personalization contexts",
+    riskA: "medical privacy exposure",
+    riskB: "sensitive condition inference",
+    policyFocus: "sensitive-category handling",
+  },
+  FINANCIAL_INFORMATION: {
+    label: "Financial Information",
+    useCase: "billing, payments, and fraud prevention",
+    riskA: "financial fraud",
+    riskB: "account takeover amplification",
+    policyFocus: "payments and transaction security",
+  },
+  EDUCATIONAL_RECORD: {
+    label: "Educational Record",
+    useCase: "education-related support and verification workflows",
+    riskA: "student profiling",
+    riskB: "record linkage across contexts",
+    policyFocus: "education and credential-related records",
+  },
+};
 let gptKnowMoreConfigCache = null;
 
 async function loadGptKnowMoreConfig() {
@@ -1389,7 +1494,8 @@ async function loadGptKnowMoreConfig() {
     if (!isExtensionContextInvalidatedError(error)) {
       console.warn("Failed to load GPT preset config JSON, using defaults:", error);
     }
-    gptKnowMoreConfigCache = {};
+    gptKnowMoreConfigCache = null;
+    return {};
   }
   return gptKnowMoreConfigCache;
 }
@@ -1400,7 +1506,7 @@ function normalizeKnowMoreType(value) {
     .toUpperCase()
     .replace(/-/g, "_")
     .replace(/\s+/g, "_");
-  return normalized || "ID";
+  return GPT_KNOW_MORE_TYPE_ALIASES[normalized] || normalized || "ID";
 }
 
 function countEntityTypes(sensitiveInfoList) {
@@ -1415,7 +1521,13 @@ function countEntityTypes(sensitiveInfoList) {
 async function getGptPresetKnowMoreData(entityType, policyMatchCount = 1) {
   const allConfigs = await loadGptKnowMoreConfig();
   const normalizedType = normalizeKnowMoreType(entityType);
-  const config = allConfigs[normalizedType] || allConfigs.ID || GPT_DEFAULT_KNOW_MORE_CONFIG;
+  const config = (
+    allConfigs[normalizedType]
+    || GPT_FALLBACK_KNOW_MORE_CONFIGS[normalizedType]
+    || allConfigs.ID
+    || GPT_FALLBACK_KNOW_MORE_CONFIGS.ID
+    || GPT_DEFAULT_KNOW_MORE_CONFIG
+  );
   const label = String(config?.label || normalizedType || "ID");
   const customFacts = Array.isArray(config?.facts) ? config.facts : [];
   const customRisks = Array.isArray(config?.risks) ? config.risks : [];
