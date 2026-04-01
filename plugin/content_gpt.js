@@ -2478,7 +2478,10 @@ async function finalizeGptAttempt(
     }
 
     await logGptStudyAttempt(attemptPayload);
-    if (warningTriggered && attemptPayload.user_action === "close_popup" && !gptAttemptState.diaryShown) {
+    const shouldShowEventDiary = warningTriggered
+      && !gptAttemptState.diaryShown
+      && ["close_popup", "continue_submit"].includes(attemptPayload.user_action);
+    if (shouldShowEventDiary) {
       const shown = await showGptEventDiary({
         attempt_id: attemptPayload.attempt_id,
         user_action: attemptPayload.user_action,

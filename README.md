@@ -79,8 +79,9 @@ Important:
 ## Logged Collections
 
 Current writes under:
-- `users/{uid}/study_attempts/{docId}`
-- `users/{uid}/study_diaries/{docId}`
+- `users/{participantId}/study_attempts/{docId}` when a participant ID is set
+- `users/{participantId}/study_diaries/{docId}` when a participant ID is set
+- Fallback: `users/{firebaseUid}/...` only when no participant ID is available
 
 ## Attempt-Level Fields (`study_attempts`)
 
@@ -116,15 +117,17 @@ Gemini omits those fields because its popup supports only decision actions (`con
 
 `background.js` sanitizes telemetry payload keys like `context`, `prompt`, `text`, `content`, `message` before upload.
 
-Each uploaded document is also enriched with nested helper objects:
+Each uploaded document is enriched with a small set of derived summary fields:
 
 | Field | Meaning |
 | --- | --- |
-| `source` | Canonical source metadata: `platform`, `host`, `page_host`, `trigger_source`, `subcollection` |
-| `attempt` | Attempt-centric view: `attempt_id`, `attempt_label`, `user_action`, warning flags, `submitted`, `input_mode` |
-| `timestamps` | Normalized timestamps in both ISO and unix-ms form |
-| `pii_summary` | Flattened detection summary: `detected_types`, `pre_total`, `post_total`, `peak_total`, per-stage count maps, edit outcome |
-| `participant` | `participant_id` plus `firebase_uid` for joins/debugging |
+| `created_at` | Server-side write timestamp in ISO 8601 UTC |
+| `record_type` | Normalized record category such as `attempt` or `diary` |
+| `detected_types` | Distinct detected PII types for quick filtering |
+| `pre_total` | Sum of `num_entities_by_type_pre` |
+| `post_total` | Sum of `num_entities_by_type_post` |
+| `peak_total` | Sum of `max_num_entities_by_type_observed` |
+| `distinct_type_count` | Number of distinct PII types present in `detected_types` |
 
 ## Firestore Security Rule (Recommended)
 
@@ -132,8 +135,21 @@ Each uploaded document is also enriched with nested helper objects:
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /users/{userId}/{document=**} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+    match /users/{participantId} {
+      allow create, update: if request.auth != null
+        && request.resource.data.firebase_uid == request.auth.uid
+        && (
+          participantId == request.auth.uid
+          || request.resource.data.participant_id == participantId
+        );
+      allow read: if request.auth != null
+        && resource.data.firebase_uid == request.auth.uid;
+    }
+
+    match /users/{participantId}/{document=**} {
+      allow read, write: if request.auth != null
+        && exists(/databases/$(database)/documents/users/$(participantId))
+        && get(/databases/$(database)/documents/users/$(participantId)).data.firebase_uid == request.auth.uid;
     }
   }
 }

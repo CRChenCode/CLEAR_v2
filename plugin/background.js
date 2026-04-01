@@ -1271,6 +1271,44 @@ function toFirestoreDocument(data) {
   return { fields };
 }
 
+async function throwIfFirestoreResponseNotOk(response, action) {
+  if (response.ok) {
+    return;
+  }
+  let firestoreReason = "";
+  try {
+    const errorBody = await response.json();
+    firestoreReason = String(errorBody?.error?.message || "").trim();
+  } catch (error) {
+    firestoreReason = "";
+  }
+  const detail = firestoreReason ? ` (${firestoreReason})` : "";
+  throw new Error(`Firestore ${action} failed: ${response.status}${detail}`);
+}
+
+async function ensureFirestoreUserDocument(projectId, authState, userDocId, uid, participantId) {
+  const endpoint = new URL(`https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    projectId,
+  )}/databases/(default)/documents/users/${encodeURIComponent(userDocId)}`);
+  endpoint.searchParams.append("updateMask.fieldPaths", "firebase_uid");
+  endpoint.searchParams.append("updateMask.fieldPaths", "participant_id");
+  endpoint.searchParams.append("updateMask.fieldPaths", "last_telemetry_at");
+
+  const response = await fetch(endpoint.toString(), {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${authState.idToken}`,
+    },
+    body: JSON.stringify(toFirestoreDocument({
+      firebase_uid: uid,
+      participant_id: participantId,
+      last_telemetry_at: new Date().toISOString(),
+    })),
+  });
+  await throwIfFirestoreResponseNotOk(response, "user document upsert");
+}
+
 function toIsoTimestamp(value) {
   const timestamp = Number(value);
   if (!Number.isFinite(timestamp) || timestamp <= 0) {
@@ -1307,6 +1345,13 @@ function listTelemetryEntityTypes(...entityCountMaps) {
     });
   });
   return [...unique].sort();
+}
+
+function normalizeTelemetryDetectedTypes(value) {
+  return [...new Set((Array.isArray(value) ? value : [])
+    .map((item) => String(item || "").trim())
+    .filter(Boolean))]
+    .sort();
 }
 
 function inferTelemetryRecordType(subcollection, data) {
@@ -1349,64 +1394,30 @@ function buildTelemetryRecordLabel(subcollection, data, createdAtUnixMs) {
 }
 
 function buildTelemetryEnvelope(subcollection, data, pageHost, createdAtUnixMs) {
-  const recordType = inferTelemetryRecordType(subcollection, data);
   const preCounts = data?.num_entities_by_type_pre || {};
   const postCounts = data?.num_entities_by_type_post || {};
   const peakCounts = data?.max_num_entities_by_type_observed || {};
-  const entityTypes = listTelemetryEntityTypes(preCounts, postCounts, peakCounts);
-  const attemptId = String(data?.attempt_id || "").trim() || null;
-  const participantId = String(data?.participant_id || "").trim() || null;
+  const entityTypesFromCounts = listTelemetryEntityTypes(preCounts, postCounts, peakCounts);
+  const entityTypes = entityTypesFromCounts.length > 0
+    ? entityTypesFromCounts
+    : normalizeTelemetryDetectedTypes(data?.detected_types);
   const recordKey = buildTelemetryRecordKey(subcollection, { ...data, pageHost }, createdAtUnixMs);
+  const peakTotal = sumTelemetryEntityCount(peakCounts);
+  const host = data?.host || pageHost || null;
 
   return {
     ...data,
-    pageHost,
-    createdAtUnixMs,
+    host,
     created_at: toIsoTimestamp(createdAtUnixMs),
-    record_type: recordType,
+    record_type: inferTelemetryRecordType(subcollection, data),
     record_key: recordKey,
     record_label: buildTelemetryRecordLabel(subcollection, { ...data, pageHost }, createdAtUnixMs),
-    source: {
-      platform: data?.platform || null,
-      host: data?.host || pageHost || null,
-      page_host: pageHost || null,
-      trigger_source: data?.trigger_source || null,
-      subcollection,
-    },
-    attempt: {
-      attempt_id: attemptId,
-      attempt_label: attemptId ? `${String(data?.platform || "unknown").toUpperCase()} attempt ${attemptId}` : null,
-      user_action: data?.user_action || null,
-      warning_triggered: data?.warning_triggered ?? null,
-      warning_missed: data?.warning_missed ?? null,
-      warning_exposure_index: data?.warning_exposure_index ?? null,
-      submitted: data?.submitted ?? null,
-      input_mode: data?.input_mode || null,
-    },
-    participant: {
-      participant_id: participantId,
-      firebase_uid: data?.firebase_uid || null,
-    },
-    timestamps: {
-      created_at: toIsoTimestamp(createdAtUnixMs),
-      started_at: data?.started_at || toIsoTimestamp(data?.started_at_unix_ms),
-      decision_at: data?.decision_at || toIsoTimestamp(data?.decision_at_unix_ms),
-      started_at_unix_ms: data?.started_at_unix_ms ?? null,
-      decision_at_unix_ms: data?.decision_at_unix_ms ?? null,
-    },
-    pii_summary: {
-      detected_types: entityTypes,
-      pre_total: sumTelemetryEntityCount(preCounts),
-      post_total: sumTelemetryEntityCount(postCounts),
-      peak_total: sumTelemetryEntityCount(peakCounts),
-      distinct_type_count: entityTypes.length,
-      pre_counts: preCounts,
-      post_counts: postCounts,
-      peak_counts: peakCounts,
-      final_risk_detected: data?.final_risk_detected ?? null,
-      edit_after_warning: data?.edit_after_warning ?? null,
-      edit_delta: data?.edit_delta ?? null,
-    },
+    detected_types: entityTypes,
+    pre_total: sumTelemetryEntityCount(preCounts),
+    post_total: sumTelemetryEntityCount(postCounts),
+    peak_total: peakTotal,
+    distinct_type_count: entityTypes.length,
+    final_risk_detected: data?.final_risk_detected ?? (peakTotal > 0),
   };
 }
 
@@ -1429,6 +1440,7 @@ async function writeFirestoreEvent(config, subcollection, data, options = {}) {
   const participantId = /^[A-Za-z0-9_-]{1,64}$/.test(String(participantIdRaw || "").trim())
     ? String(participantIdRaw).trim()
     : null;
+  const userDocId = participantId || uid;
   const payload = {
     ...(data && typeof data === "object" ? data : {}),
     firebase_uid: uid,
@@ -1436,16 +1448,18 @@ async function writeFirestoreEvent(config, subcollection, data, options = {}) {
   };
   const documentId = String(options?.documentId || "").trim();
 
+  await ensureFirestoreUserDocument(projectId, authState, userDocId, uid, participantId);
+
   const endpoint = new URL(`https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
     projectId,
-  )}/databases/(default)/documents/users/${encodeURIComponent(uid)}/${encodeURIComponent(
+  )}/databases/(default)/documents/users/${encodeURIComponent(userDocId)}/${encodeURIComponent(
     subcollection,
   )}`);
   if (documentId) {
     endpoint.searchParams.set("documentId", documentId);
   }
 
-  await fetch(endpoint.toString(), {
+  const response = await fetch(endpoint.toString(), {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -1453,6 +1467,7 @@ async function writeFirestoreEvent(config, subcollection, data, options = {}) {
     },
     body: JSON.stringify(toFirestoreDocument(payload)),
   });
+  await throwIfFirestoreResponseNotOk(response, `${String(subcollection || "telemetry")} write`);
 }
 
 async function safeWriteFirestoreEvent(config, subcollection, data, options = {}) {
