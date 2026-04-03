@@ -8,6 +8,29 @@ function setStatus(message, isError = false) {
   statusEl.style.color = isError ? "#d11a2a" : "#556683";
 }
 
+function invokeClearApi(endpoint, payload) {
+  return new Promise((resolve, reject) => {
+    try {
+      chrome.runtime.sendMessage(
+        { type: "clear:invoke", endpoint, payload },
+        (response) => {
+          if (chrome.runtime.lastError) {
+            reject(new Error(chrome.runtime.lastError.message));
+            return;
+          }
+          if (!response?.ok) {
+            reject(new Error(response?.error || "Unknown error from background worker"));
+            return;
+          }
+          resolve(response.data);
+        },
+      );
+    } catch (error) {
+      reject(error);
+    }
+  });
+}
+
 function normalizeParticipantId(value) {
   const normalized = String(value || "").trim();
   if (!normalized) {
@@ -22,15 +45,30 @@ function normalizeParticipantId(value) {
 function saveParticipantId() {
   const normalized = normalizeParticipantId(participantIdInputEl?.value);
   if (normalized === null) {
-    setStatus("Invalid ID. Use letters, numbers, underscore, hyphen (max 64).", true);
+    setStatus("Invalid Prolific ID. Use letters, numbers, underscore, hyphen (max 64).", true);
     return;
   }
   chrome.storage.local.set({ [PARTICIPANT_ID_KEY]: normalized }, () => {
     participantIdInputEl.value = normalized || "";
     if (normalized) {
-      setStatus(`Tracking ID saved: ${normalized}`);
+      invokeClearApi("recordParticipantIdConfirmation", {
+        participant_id: normalized,
+        source: "popup",
+        createdAtUnixMs: Date.now(),
+      })
+        .then((result) => {
+          if (result?.logged) {
+            setStatus(`Prolific ID saved and Firebase confirmation sent: ${normalized}`);
+          } else {
+            setStatus("Prolific ID saved locally; Firebase confirmation was not recorded.", true);
+          }
+        })
+        .catch((error) => {
+          console.warn("Failed to send Prolific ID confirmation to Firebase", error);
+          setStatus("Prolific ID saved locally; Firebase confirmation failed.", true);
+        });
     } else {
-      setStatus("Tracking ID cleared.");
+      setStatus("Prolific ID cleared.");
     }
   });
 }

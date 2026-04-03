@@ -434,19 +434,19 @@ async function ensureGptParticipantIdPrompt(force = false) {
 
     const modal = document.createElement("div");
     applyDiaryModalStyle(modal, "min(520px, 92vw)");
-    modal.innerHTML = `<div style="font-weight: 700; font-size: 16px; margin-bottom: 6px;">Participant ID Required</div>
-      <div style="margin-bottom: 10px; color: #334155;">Please enter your participant ID to continue using CLEAR.</div>`;
+    modal.innerHTML = `<div style="font-weight: 700; font-size: 16px; margin-bottom: 6px;">Prolific ID Required</div>
+      <div style="margin-bottom: 10px; color: #334155;">Please enter your Prolific ID to continue using CLEAR.</div>`;
 
     const section = document.createElement("div");
     styleDiarySection(section);
     const label = document.createElement("div");
     label.style.fontWeight = "600";
     label.style.marginBottom = "6px";
-    label.textContent = "Participant ID";
+    label.textContent = "Prolific ID";
     section.appendChild(label);
     const input = document.createElement("input");
     input.type = "text";
-    input.placeholder = "e.g., P001";
+    input.placeholder = "e.g., PROL1234";
     styleDiaryTextInput(input);
     section.appendChild(input);
     const hint = document.createElement("div");
@@ -459,7 +459,7 @@ async function ensureGptParticipantIdPrompt(force = false) {
 
     const actions = document.createElement("div");
     const saveBtn = document.createElement("button");
-    saveBtn.textContent = "Save ID";
+    saveBtn.textContent = "Save Prolific ID";
     styleDiaryActions(actions, null, saveBtn);
     actions.appendChild(saveBtn);
     modal.appendChild(actions);
@@ -477,11 +477,18 @@ async function ensureGptParticipantIdPrompt(force = false) {
     const onSave = async () => {
       const normalized = normalizeParticipantId(input.value);
       if (normalized === null || !normalized) {
-        hint.textContent = "Invalid ID. Use letters, numbers, underscore, hyphen (max 64).";
+        hint.textContent = "Invalid Prolific ID. Use letters, numbers, underscore, hyphen (max 64).";
         hint.style.display = "block";
         return;
       }
       await setStoredValue(PARTICIPANT_ID_KEY, normalized);
+      invokeClearApi("recordParticipantIdConfirmation", {
+        participant_id: normalized,
+        source: "gpt_prompt",
+        createdAtUnixMs: Date.now(),
+      }).catch((error) => {
+        console.warn("Failed to send Prolific ID confirmation to Firebase", error);
+      });
       closeGptParticipantPrompt?.();
     };
     saveBtn.addEventListener("click", onSave);

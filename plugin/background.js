@@ -1331,6 +1331,14 @@ function sanitizeFirestoreIdSegment(value, fallback = "unknown") {
   return normalized || fallback;
 }
 
+function normalizeParticipantId(value) {
+  const normalized = String(value || "").trim();
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(normalized)) {
+    return null;
+  }
+  return normalized;
+}
+
 function sumTelemetryEntityCount(entityCountMap) {
   return Object.values(entityCountMap || {}).reduce((sum, count) => sum + (Number(count) || 0), 0);
 }
@@ -1371,7 +1379,7 @@ function buildTelemetryRecordKey(subcollection, data, createdAtUnixMs) {
   const recordType = inferTelemetryRecordType(subcollection, data);
   const platform = sanitizeFirestoreIdSegment(data?.platform, "unknown-platform");
   const primaryAction = sanitizeFirestoreIdSegment(
-    data?.user_action || data?.diary_type || data?.trigger_source || recordType,
+    data?.user_action || data?.event_name || data?.diary_type || data?.trigger_source || recordType,
     recordType,
   );
   const timeKey = toCompactUtcTimestamp(
@@ -1385,7 +1393,7 @@ function buildTelemetryRecordKey(subcollection, data, createdAtUnixMs) {
 function buildTelemetryRecordLabel(subcollection, data, createdAtUnixMs) {
   const platform = String(data?.platform || "unknown").toUpperCase();
   const recordType = inferTelemetryRecordType(subcollection, data);
-  const action = String(data?.user_action || data?.diary_type || data?.trigger_source || recordType)
+  const action = String(data?.user_action || data?.event_name || data?.diary_type || data?.trigger_source || recordType)
     .replace(/_/g, " ")
     .trim();
   const host = String(data?.host || data?.pageHost || "unknown host").trim();
@@ -1436,10 +1444,9 @@ async function writeFirestoreEvent(config, subcollection, data, options = {}) {
   if (!projectId || !uid) {
     return;
   }
-  const participantIdRaw = await getStored(PARTICIPANT_ID_KEY);
-  const participantId = /^[A-Za-z0-9_-]{1,64}$/.test(String(participantIdRaw || "").trim())
-    ? String(participantIdRaw).trim()
-    : null;
+  const participantIdHint = normalizeParticipantId(data?.participant_id);
+  const participantIdRaw = participantIdHint || await getStored(PARTICIPANT_ID_KEY);
+  const participantId = normalizeParticipantId(participantIdRaw);
   const userDocId = participantId || uid;
   const payload = {
     ...(data && typeof data === "object" ? data : {}),
@@ -1545,6 +1552,28 @@ async function handleLogTelemetry(config, payload, sender) {
   return { logged, subcollection };
 }
 
+async function handleParticipantIdConfirmation(config, payload) {
+  const participantId = normalizeParticipantId(payload?.participant_id);
+  if (!participantId) {
+    throw new Error("Invalid participant_id");
+  }
+
+  const createdAtUnixMs = Number(payload?.createdAtUnixMs || Date.now());
+  const source = String(payload?.source || "popup").trim() || "popup";
+  const eventData = {
+    participant_id: participantId,
+    event_name: "participant_id_saved",
+    source,
+    saved_at_unix_ms: createdAtUnixMs,
+  };
+
+  const logged = await safeWriteFirestoreEvent(config, "study_events", eventData, {
+    documentId: buildTelemetryRecordKey("study_events", eventData, createdAtUnixMs),
+  });
+
+  return { logged };
+}
+
 async function handleGetContext(config, payload) {
   const context = String(payload?.context || "");
   const sensitiveInfo = await runLocalSensitiveDetection(config, context);
@@ -1579,6 +1608,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
       if (message.endpoint === "logTelemetry") {
         return handleLogTelemetry(config, message.payload || {}, sender);
+      }
+      if (message.endpoint === "recordParticipantIdConfirmation") {
+        return handleParticipantIdConfirmation(config, message.payload || {});
       }
       throw new Error(`Unsupported endpoint: ${message.endpoint}`);
     })

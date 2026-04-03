@@ -79,9 +79,9 @@ Important:
 ## Logged Collections
 
 Current writes under:
-- `users/{participantId}/study_attempts/{docId}` when a participant ID is set
-- `users/{participantId}/study_diaries/{docId}` when a participant ID is set
-- Fallback: `users/{firebaseUid}/...` only when no participant ID is available
+- `users/{participantId}/study_attempts/{docId}` when a Prolific ID is set
+- `users/{participantId}/study_diaries/{docId}` when a Prolific ID is set
+- Fallback: `users/{firebaseUid}/...` only when no Prolific ID is available
 
 ## Attempt-Level Fields (`study_attempts`)
 
