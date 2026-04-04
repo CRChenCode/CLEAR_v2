@@ -5,4 +5,4 @@ function setStatus(message, isError = false) {
   statusEl.style.color = isError ? "#d11a2a" : "#5d6c85";
 }
 
-setStatus("Need help? Use the issue guide above, then contact the study team if the issue persists.");
+setStatus("Use the popup to save your email address.");

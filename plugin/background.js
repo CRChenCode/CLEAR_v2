@@ -1333,7 +1333,7 @@ function sanitizeFirestoreIdSegment(value, fallback = "unknown") {
 
 function normalizeParticipantId(value) {
   const normalized = String(value || "").trim();
-  if (!/^[A-Za-z0-9_-]{1,64}$/.test(normalized)) {
+  if (normalized.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) {
     return null;
   }
   return normalized;

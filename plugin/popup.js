@@ -36,7 +36,7 @@ function normalizeParticipantId(value) {
   if (!normalized) {
     return "";
   }
-  if (!/^[A-Za-z0-9_-]{1,64}$/.test(normalized)) {
+  if (normalized.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) {
     return null;
   }
   return normalized;
@@ -45,7 +45,7 @@ function normalizeParticipantId(value) {
 function saveParticipantId() {
   const normalized = normalizeParticipantId(participantIdInputEl?.value);
   if (normalized === null) {
-    setStatus("Invalid Prolific ID. Use letters, numbers, underscore, hyphen (max 64).", true);
+    setStatus("Invalid email address.", true);
     return;
   }
   chrome.storage.local.set({ [PARTICIPANT_ID_KEY]: normalized }, () => {
@@ -58,17 +58,17 @@ function saveParticipantId() {
       })
         .then((result) => {
           if (result?.logged) {
-            setStatus(`Prolific ID saved and Firebase confirmation sent: ${normalized}`);
+            setStatus(`Email saved and Firebase confirmation sent: ${normalized}`);
           } else {
-            setStatus("Prolific ID saved locally; Firebase confirmation was not recorded.", true);
+            setStatus("Email saved locally; Firebase confirmation was not recorded.", true);
           }
         })
         .catch((error) => {
-          console.warn("Failed to send Prolific ID confirmation to Firebase", error);
-          setStatus("Prolific ID saved locally; Firebase confirmation failed.", true);
+          console.warn("Failed to send email confirmation to Firebase", error);
+          setStatus("Email saved locally; Firebase confirmation failed.", true);
         });
     } else {
-      setStatus("Prolific ID cleared.");
+      setStatus("Email cleared.");
     }
   });
 }
@@ -80,11 +80,6 @@ function loadParticipantId() {
   });
 }
 
-function openOptions() {
-  chrome.runtime.openOptionsPage();
-}
-
-document.getElementById("openOptionsBtn").addEventListener("click", openOptions);
 document.getElementById("saveParticipantIdBtn").addEventListener("click", saveParticipantId);
 participantIdInputEl.addEventListener("keydown", (event) => {
   if (event.key === "Enter") {
@@ -94,4 +89,4 @@ participantIdInputEl.addEventListener("keydown", (event) => {
 
 loadParticipantId();
 
-setStatus("Help mode enabled.");
+setStatus("Email setup ready.");

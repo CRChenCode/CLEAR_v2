@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>CLEAR Help</title>
+    <title>CLEAR Email Setup</title>
     <style>
       :root {
         --bg: #f7f9fd;
@@ -111,21 +111,20 @@
   </head>
   <body>
     <div class="panel">
-      <h1>CLEAR Help</h1>
+      <h1>CLEAR Email Setup</h1>
 
       <div class="field">
-        <label for="participantIdInput">Prolific ID</label>
+        <label for="participantIdInput">Email</label>
         <input
           id="participantIdInput"
-          type="text"
-          maxlength="64"
-          placeholder="e.g. PROL1234"
+          type="email"
+          maxlength="254"
+          placeholder="e.g. name@example.com"
         />
       </div>
 
       <div class="actions">
-        <button id="saveParticipantIdBtn">Save Prolific ID</button>
-        <button id="openOptionsBtn">Open Help Page</button>
+        <button id="saveParticipantIdBtn">Save Email</button>
       </div>
       <div id="status"></div>
     </div>

@@ -25,7 +25,7 @@ const CLEAR_DIARY_MAX_PROMPTS_PER_DAY = 3;
 const CLEAR_DAILY_SUMMARY_START_HOUR = 19;
 const CLEAR_DEFAULT_TASK_CONTEXT = "other";
 const PARTICIPANT_ID_KEY = "clearParticipantId";
-const PARTICIPANT_ID_REGEX = /^[A-Za-z0-9_-]{1,64}$/;
+const PARTICIPANT_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 let clearGeminiDiaryModalOpen = false;
 let geminiDailyDiaryBootstrapDone = false;
 let geminiDailyDiaryCheckInFlight = false;
@@ -418,7 +418,7 @@ function normalizeParticipantId(value) {
   if (!normalized) {
     return "";
   }
-  if (!PARTICIPANT_ID_REGEX.test(normalized)) {
+  if (normalized.length > 254 || !PARTICIPANT_EMAIL_REGEX.test(normalized)) {
     return null;
   }
   return normalized;
@@ -448,19 +448,19 @@ async function ensureGeminiParticipantIdPrompt(force = false) {
 
     const modal = document.createElement("div");
     applyDiaryModalStyle(modal, "min(520px, 92vw)");
-    modal.innerHTML = `<div style="font-weight: 700; font-size: 16px; margin-bottom: 6px;">Prolific ID Required</div>
-      <div style="margin-bottom: 10px; color: #334155;">Please enter your Prolific ID to continue using CLEAR.</div>`;
+    modal.innerHTML = `<div style="font-weight: 700; font-size: 16px; margin-bottom: 6px;">Email Required</div>
+      <div style="margin-bottom: 10px; color: #334155;">Please enter your email to continue using CLEAR.</div>`;
 
     const section = document.createElement("div");
     styleDiarySection(section);
     const label = document.createElement("div");
     label.style.fontWeight = "600";
     label.style.marginBottom = "6px";
-    label.textContent = "Prolific ID";
+    label.textContent = "Email";
     section.appendChild(label);
     const input = document.createElement("input");
     input.type = "text";
-    input.placeholder = "e.g., PROL1234";
+    input.placeholder = "e.g., name@example.com";
     styleDiaryTextInput(input);
     section.appendChild(input);
     const hint = document.createElement("div");
@@ -473,7 +473,7 @@ async function ensureGeminiParticipantIdPrompt(force = false) {
 
     const actions = document.createElement("div");
     const saveBtn = document.createElement("button");
-    saveBtn.textContent = "Save Prolific ID";
+    saveBtn.textContent = "Save Email";
     styleDiaryActions(actions, null, saveBtn);
     actions.appendChild(saveBtn);
     modal.appendChild(actions);
@@ -491,7 +491,7 @@ async function ensureGeminiParticipantIdPrompt(force = false) {
     const onSave = async () => {
       const normalized = normalizeParticipantId(input.value);
       if (normalized === null || !normalized) {
-        hint.textContent = "Invalid Prolific ID. Use letters, numbers, underscore, hyphen (max 64).";
+        hint.textContent = "Invalid email address.";
         hint.style.display = "block";
         return;
       }
@@ -501,7 +501,7 @@ async function ensureGeminiParticipantIdPrompt(force = false) {
         source: "gemini_prompt",
         createdAtUnixMs: Date.now(),
       }).catch((error) => {
-        console.warn("Failed to send Prolific ID confirmation to Firebase", error);
+        console.warn("Failed to send email confirmation to Firebase", error);
       });
       closeGeminiParticipantPrompt?.();
     };

@@ -49,7 +49,7 @@ const CLEAR_DIARY_MAX_PROMPTS_PER_DAY = 3;
 const CLEAR_DAILY_SUMMARY_START_HOUR = 19;
 const GPT_DEFAULT_TASK_CONTEXT = "other";
 const PARTICIPANT_ID_KEY = "clearParticipantId";
-const PARTICIPANT_ID_REGEX = /^[A-Za-z0-9_-]{1,64}$/;
+const PARTICIPANT_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 let gptSubmitLoggingInFlight = false;
 let clearDiaryModalOpen = false;
 let gptDailyDiaryBootstrapDone = false;
@@ -404,7 +404,7 @@ function normalizeParticipantId(value) {
   if (!normalized) {
     return "";
   }
-  if (!PARTICIPANT_ID_REGEX.test(normalized)) {
+  if (normalized.length > 254 || !PARTICIPANT_EMAIL_REGEX.test(normalized)) {
     return null;
   }
   return normalized;
@@ -434,19 +434,19 @@ async function ensureGptParticipantIdPrompt(force = false) {
 
     const modal = document.createElement("div");
     applyDiaryModalStyle(modal, "min(520px, 92vw)");
-    modal.innerHTML = `<div style="font-weight: 700; font-size: 16px; margin-bottom: 6px;">Prolific ID Required</div>
-      <div style="margin-bottom: 10px; color: #334155;">Please enter your Prolific ID to continue using CLEAR.</div>`;
+    modal.innerHTML = `<div style="font-weight: 700; font-size: 16px; margin-bottom: 6px;">Email Required</div>
+      <div style="margin-bottom: 10px; color: #334155;">Please enter your email to continue using CLEAR.</div>`;
 
     const section = document.createElement("div");
     styleDiarySection(section);
     const label = document.createElement("div");
     label.style.fontWeight = "600";
     label.style.marginBottom = "6px";
-    label.textContent = "Prolific ID";
+    label.textContent = "Email";
     section.appendChild(label);
     const input = document.createElement("input");
     input.type = "text";
-    input.placeholder = "e.g., PROL1234";
+    input.placeholder = "e.g., name@example.com";
     styleDiaryTextInput(input);
     section.appendChild(input);
     const hint = document.createElement("div");
@@ -459,7 +459,7 @@ async function ensureGptParticipantIdPrompt(force = false) {
 
     const actions = document.createElement("div");
     const saveBtn = document.createElement("button");
-    saveBtn.textContent = "Save Prolific ID";
+    saveBtn.textContent = "Save Email";
     styleDiaryActions(actions, null, saveBtn);
     actions.appendChild(saveBtn);
     modal.appendChild(actions);
@@ -477,7 +477,7 @@ async function ensureGptParticipantIdPrompt(force = false) {
     const onSave = async () => {
       const normalized = normalizeParticipantId(input.value);
       if (normalized === null || !normalized) {
-        hint.textContent = "Invalid Prolific ID. Use letters, numbers, underscore, hyphen (max 64).";
+        hint.textContent = "Invalid email address.";
         hint.style.display = "block";
         return;
       }
@@ -487,7 +487,7 @@ async function ensureGptParticipantIdPrompt(force = false) {
         source: "gpt_prompt",
         createdAtUnixMs: Date.now(),
       }).catch((error) => {
-        console.warn("Failed to send Prolific ID confirmation to Firebase", error);
+        console.warn("Failed to send email confirmation to Firebase", error);
       });
       closeGptParticipantPrompt?.();
     };
@@ -1283,15 +1283,6 @@ async function showGptEventDiary(context) {
   return true;
 }
 
-async function detectGptSensitiveInfo(text) {
-  const context = String(text || "");
-  if (!context.trim()) {
-    return [];
-  }
-  const detection = await invokeClearApi("getContext", { context });
-  return runDetectionPipeline(context, detection?.sensitive_info);
-}
-
 const GPT_PROMPT_SELECTORS = [
   "#prompt-textarea",
   "[data-testid='prompt-textarea']",
@@ -1525,6 +1516,91 @@ function countEntityTypes(sensitiveInfoList) {
   return counts;
 }
 
+const GPT_REMOTE_DETECTION_MAX_CHARS = 12000;
+const CLEAR_GPT_DEBUG = false;
+const GPT_LOCAL_FALLBACK_PATTERNS = [
+  { entity_type: "EMAIL", regex: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b/g },
+  { entity_type: "PHONE_NUMBER", regex: /(?<![\w-])(?:\+?1[-.\s]?)?\(?([0-9]{3})\)?[-.\s]?([0-9]{3})[-.\s]?([0-9]{4})\b/g },
+  { entity_type: "ID", regex: /\b\d{3}-\d{2}-\d{4}\b|\b\d{9}\b/g },
+  { entity_type: "FINANCIAL_INFORMATION", regex: /\b(?:4[0-9]{12}(?:[0-9]{3})?|5[1-5][0-9]{14}|3[47][0-9]{13}|3[0-9]{13}|6(?:011|5[0-9]{2})[0-9]{12})\b|\b\d{4}[-\s]?\d{4}[-\s]?\d{4}[-\s]?\d{4}\b/g },
+  { entity_type: "ONLINE_IDENTITY", regex: /\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b/g },
+  { entity_type: "ONLINE_IDENTITY", regex: /\bhttps?:\/\/[^\s]+/g },
+  { entity_type: "ONLINE_IDENTITY", regex: /\b([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})\b/g },
+  { entity_type: "ID", regex: /\b[A-Z]{1,2}[0-9]{6,9}\b/g },
+  { entity_type: "ID", regex: /\b(0[1-9]|1[0-2])[\/\-](0[1-9]|[12]\d|3[01])[\/\-](19|20)\d{2}\b|\b(19|20)\d{2}[\/\-](0[1-9]|1[0-2])[\/\-](0[1-9]|[12]\d|3[01])\b/g },
+  { entity_type: "ADDRESS", regex: /\b\d+\s+[A-Za-z\s]+(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Drive|Dr|Lane|Ln|Way|Court|Ct|Place|Pl|Circle|Cir)\b(?:\s*,\s*[A-Za-z][A-Za-z .'-]{1,40}\s*,\s*(?:AL|AK|AS|AZ|AR|CA|CO|CT|DC|DE|FL|GA|GU|HI|IA|ID|IL|IN|KS|KY|LA|MA|MD|ME|MI|MN|MO|MS|MT|NC|ND|NE|NH|NJ|NM|NV|NY|OH|OK|OR|PA|PR|RI|SC|SD|TN|TX|UT|VA|VI|VT|WA|WI|WV|WY)(?:\s+\d{5}(?:-\d{4})?)?)?/gi },
+  { entity_type: "ADDRESS", regex: /\b\d{5}(?:-\d{4})?\b/g },
+  { entity_type: "AFFILIATION", regex: /\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*\s+(?:Inc|Corp|LLC|Ltd|Company|Co|Corporation|Limited)\b/g },
+];
+
+function isTransientGptDetectionError(error) {
+  const message = String(error?.message || error || "");
+  return /message channel closed|receiving end does not exist|Extension context invalidated|The message port closed/i.test(message);
+}
+
+function collectGptLocalHits(text, pattern, entityType) {
+  const source = String(text || "");
+  const hits = [];
+  if (!source.trim()) {
+    return hits;
+  }
+  const flags = pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`;
+  const regex = new RegExp(pattern.source, flags);
+  let match;
+  while ((match = regex.exec(source)) !== null) {
+    const matchedText = String(match[0] || "").trim();
+    if (!matchedText) {
+      continue;
+    }
+    hits.push({
+      entity_type: entityType,
+      start: match.index,
+      end: match.index + matchedText.length,
+      score: 0.78,
+      text: matchedText,
+    });
+    if (hits.length >= 48) {
+      break;
+    }
+  }
+  return hits;
+}
+
+function runLocalGptFallbackDetection(text) {
+  const source = String(text || "");
+  if (!source.trim()) {
+    return [];
+  }
+
+  const hits = [];
+  GPT_LOCAL_FALLBACK_PATTERNS.forEach((pattern) => {
+    hits.push(...collectGptLocalHits(source, pattern.regex, pattern.entity_type));
+  });
+
+  const seen = new Set();
+  return hits
+    .filter((item) => {
+      const key = `${item.entity_type}:${item.start}:${item.end}:${item.text}`;
+      if (seen.has(key)) {
+        return false;
+      }
+      seen.add(key);
+      return true;
+    })
+    .sort((a, b) => a.start - b.start || (b.end - b.start) - (a.end - a.start));
+}
+
+function debugGptUi(eventName, details = {}) {
+  if (!CLEAR_GPT_DEBUG) {
+    return;
+  }
+  try {
+    console.log("[CLEAR][GPT]", eventName, details);
+  } catch (error) {
+    // no-op
+  }
+}
+
 async function getGptPresetKnowMoreData(entityType, policyMatchCount = 1) {
   const allConfigs = await loadGptKnowMoreConfig();
   const normalizedType = normalizeKnowMoreType(entityType);
@@ -1598,6 +1674,47 @@ async function getGptPresetKnowMoreData(entityType, policyMatchCount = 1) {
   };
 }
 
+async function detectGptSensitiveInfo(text) {
+  const context = String(text || "");
+  if (!context.trim()) {
+    return [];
+  }
+
+  const localFallback = runDetectionPipeline(context, runLocalGptFallbackDetection(context));
+  if (context.length >= GPT_REMOTE_DETECTION_MAX_CHARS) {
+    return localFallback;
+  }
+
+  try {
+    const detection = await invokeClearApi("getContext", { context });
+    const remoteHits = runDetectionPipeline(context, detection?.sensitive_info);
+    if (!localFallback.length) {
+      return remoteHits;
+    }
+    if (!remoteHits.length) {
+      return localFallback;
+    }
+
+    const merged = [...remoteHits];
+    const seen = new Set(
+      merged.map((item) => `${item?.entity_type || ""}:${item?.start ?? ""}:${item?.end ?? ""}:${String(item?.text || "")}`),
+    );
+    localFallback.forEach((item) => {
+      const key = `${item?.entity_type || ""}:${item?.start ?? ""}:${item?.end ?? ""}:${String(item?.text || "")}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        merged.push(item);
+      }
+    });
+    return merged;
+  } catch (error) {
+    if (!isTransientGptDetectionError(error)) {
+      console.warn("Falling back to local GPT detection:", error);
+    }
+    return localFallback;
+  }
+}
+
 const style = document.createElement('style');
 style.innerHTML = `
   @keyframes spin {
@@ -1641,6 +1758,12 @@ style.innerHTML = `
   .clear-gpt-highlight-content mark {
     background-color: rgba(245, 158, 11, 0.85);
     color: transparent;
+    border-radius: 6px;
+    box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.18);
+  }
+
+  .clear-gpt-highlight-rect {
+    background-color: rgba(245, 158, 11, 0.85);
     border-radius: 6px;
     box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.18);
   }
@@ -1920,6 +2043,229 @@ const renderHighlightedText = (rawValue, sensitiveTexts = []) => {
   return highlightedText.replace(/\n/g, '<br>');
 };
 
+function collectGptVisibleTextEntries(element) {
+  const entries = [];
+  if (!(element instanceof HTMLElement)) {
+    return entries;
+  }
+
+  const walker = document.createTreeWalker(
+    element,
+    NodeFilter.SHOW_TEXT,
+    {
+      acceptNode(node) {
+        if (!(node instanceof Text)) {
+          return NodeFilter.FILTER_REJECT;
+        }
+        if (!node.nodeValue || !node.nodeValue.trim()) {
+          return NodeFilter.FILTER_REJECT;
+        }
+        const parent = node.parentElement;
+        if (!parent) {
+          return NodeFilter.FILTER_REJECT;
+        }
+        const tagName = parent.tagName;
+        if (tagName === 'SCRIPT' || tagName === 'STYLE') {
+          return NodeFilter.FILTER_REJECT;
+        }
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    },
+  );
+
+  let currentNode;
+  let currentOffset = 0;
+  while ((currentNode = walker.nextNode())) {
+    const text = currentNode.nodeValue || '';
+    const length = text.length;
+    entries.push({
+      node: currentNode,
+      text,
+      start: currentOffset,
+      end: currentOffset + length,
+    });
+    currentOffset += length;
+  }
+  return entries;
+}
+
+function getGptTextHighlightRanges(text, sensitiveTexts) {
+  const source = String(text || '');
+  const candidates = [...new Set((sensitiveTexts || []).filter(Boolean))]
+    .map((value) => String(value))
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length);
+
+  const ranges = [];
+  candidates.forEach((candidate) => {
+    let startIndex = 0;
+    while (startIndex < source.length) {
+      const matchIndex = source.indexOf(candidate, startIndex);
+      if (matchIndex < 0) {
+        break;
+      }
+      const matchEnd = matchIndex + candidate.length;
+      const overlaps = ranges.some((range) => matchIndex < range.end && matchEnd > range.start);
+      if (!overlaps) {
+        ranges.push({ start: matchIndex, end: matchEnd });
+      }
+      startIndex = matchIndex + Math.max(candidate.length, 1);
+    }
+  });
+
+  return ranges.sort((a, b) => a.start - b.start || a.end - b.end);
+}
+
+function ensureGptRectHighlightLayer(promptEl) {
+  if (!(promptEl instanceof HTMLElement)) {
+    return null;
+  }
+  if (promptEl._clearRectHighlightLayer instanceof HTMLElement) {
+    return promptEl._clearRectHighlightLayer;
+  }
+
+  const layer = document.createElement('div');
+  layer.className = 'clear-gpt-rect-highlight-layer';
+  layer.style.position = 'absolute';
+  layer.style.pointerEvents = 'none';
+  layer.style.zIndex = '1';
+  layer.style.overflow = 'hidden';
+  layer.style.background = 'transparent';
+  layer.style.display = 'none';
+
+  const container = promptEl.parentNode;
+  if (container instanceof HTMLElement) {
+    container.style.position = 'relative';
+    container.appendChild(layer);
+    promptEl._clearRectHighlightLayer = layer;
+    return layer;
+  }
+
+  return null;
+}
+
+function getGptRectHighlightLayer(promptEl) {
+  return promptEl?._clearRectHighlightLayer instanceof HTMLElement
+    ? promptEl._clearRectHighlightLayer
+    : null;
+}
+
+function syncGptRectHighlightLayer(promptEl, layer = getGptRectHighlightLayer(promptEl)) {
+  if (!(promptEl instanceof HTMLElement) || !(layer instanceof HTMLElement)) {
+    return;
+  }
+
+  layer.style.display = 'block';
+
+  const parent = promptEl.offsetParent instanceof HTMLElement ? promptEl.offsetParent : promptEl.parentElement;
+  const parentRect = parent?.getBoundingClientRect?.();
+  const rect = promptEl.getBoundingClientRect();
+  const parentComputed = parent instanceof HTMLElement ? window.getComputedStyle(parent) : null;
+  const parentBorderTop = parentComputed ? (parseFloat(parentComputed.borderTopWidth || '0') || 0) : 0;
+  const parentBorderLeft = parentComputed ? (parseFloat(parentComputed.borderLeftWidth || '0') || 0) : 0;
+
+  let top = promptEl.offsetTop;
+  let left = promptEl.offsetLeft;
+  if (parentRect) {
+    top = rect.top - parentRect.top - parentBorderTop + (parent?.scrollTop || 0);
+    left = rect.left - parentRect.left - parentBorderLeft + (parent?.scrollLeft || 0);
+  }
+
+  layer.style.top = `${Math.round(top)}px`;
+  layer.style.left = `${Math.round(left)}px`;
+  layer.style.width = `${Math.round(promptEl.offsetWidth)}px`;
+  layer.style.height = `${Math.round(promptEl.offsetHeight)}px`;
+}
+
+function clearGptRectHighlights(promptEl) {
+  const layer = getGptRectHighlightLayer(promptEl);
+  if (layer) {
+    layer.innerHTML = '';
+    layer.style.display = 'none';
+    layer.style.width = '0px';
+    layer.style.height = '0px';
+  }
+}
+
+function syncGptPromptScrollbarState(promptEl) {
+  if (!(promptEl instanceof HTMLElement)) {
+    return;
+  }
+
+  const applyState = () => {
+    if (!promptEl.isConnected) {
+      return;
+    }
+    const promptText = getGptEditableText(promptEl).trim();
+    const shouldHideVerticalScrollbar = !promptText || promptEl.scrollHeight <= promptEl.clientHeight + 1;
+    if (shouldHideVerticalScrollbar) {
+      promptEl.style.overflowY = 'hidden';
+      promptEl.scrollTop = 0;
+    } else {
+      promptEl.style.removeProperty('overflow-y');
+    }
+  };
+
+  requestAnimationFrame(applyState);
+}
+
+function renderGptRectHighlights(promptEl, sensitiveTexts = []) {
+  if (!(promptEl instanceof HTMLElement)) {
+    return;
+  }
+  const layer = ensureGptRectHighlightLayer(promptEl);
+  if (!(layer instanceof HTMLElement)) {
+    return;
+  }
+
+  syncGptRectHighlightLayer(promptEl, layer);
+  layer.innerHTML = '';
+
+  const normalizedSensitiveTexts = [...new Set((sensitiveTexts || []).filter(Boolean).map((value) => String(value)))];
+  if (!normalizedSensitiveTexts.length) {
+    return;
+  }
+
+  const layerRect = layer.getBoundingClientRect();
+  collectGptVisibleTextEntries(promptEl).forEach((entry) => {
+    const ranges = getGptTextHighlightRanges(entry.text, normalizedSensitiveTexts);
+    if (!ranges.length) {
+      return;
+    }
+
+    ranges.forEach((range) => {
+      const domRange = document.createRange();
+      domRange.setStart(entry.node, range.start);
+      domRange.setEnd(entry.node, range.end);
+      Array.from(domRange.getClientRects()).forEach((rect) => {
+        if (rect.width <= 0 || rect.height <= 0) {
+          return;
+        }
+        const marker = document.createElement('div');
+        marker.className = 'clear-gpt-highlight-rect';
+        marker.style.position = 'absolute';
+        marker.style.left = `${Math.round(rect.left - layerRect.left + layer.scrollLeft)}px`;
+        marker.style.top = `${Math.round(rect.top - layerRect.top + layer.scrollTop)}px`;
+        marker.style.width = `${Math.round(rect.width)}px`;
+        marker.style.height = `${Math.round(rect.height)}px`;
+        layer.appendChild(marker);
+      });
+      domRange.detach?.();
+    });
+  });
+}
+
+function clearGptPromptHighlights(promptEl) {
+  if (promptEl instanceof HTMLTextAreaElement || promptEl instanceof HTMLInputElement) {
+    const highlightDiv = getGptHighlightOverlay(promptEl);
+    if (highlightDiv) {
+      highlightDiv.innerHTML = '';
+    }
+    return;
+  }
+  clearGptRectHighlights(promptEl);
+}
+
 const getGptHighlightOverlay = (promptEl) => {
   if (!(promptEl instanceof HTMLElement)) {
     return null;
@@ -1934,10 +2280,7 @@ const clearGptHighlights = () => {
     promptEl._clearLastSensitiveTexts = [];
     promptEl._clearLastRequestedText = "";
     promptEl._clearPendingText = "";
-    const highlightDiv = getGptHighlightOverlay(promptEl);
-    if (highlightDiv) {
-      highlightDiv.innerHTML = "";
-    }
+    clearGptPromptHighlights(promptEl);
   });
 };
 
@@ -1987,6 +2330,49 @@ function hideGptSuggestionBox() {
     });
 
     sBoxDiv.appendChild(closeButton);
+  };
+
+  const syncHighlightOverlay = (div, highlightDiv = getGptHighlightOverlay(div)) => {
+    if (!(div instanceof HTMLElement) || !(highlightDiv instanceof HTMLElement)) {
+      return;
+    }
+
+    const computedStyles = window.getComputedStyle(div);
+    const parent = div.offsetParent instanceof HTMLElement ? div.offsetParent : div.parentElement;
+    const parentRect = parent?.getBoundingClientRect?.();
+    const rect = div.getBoundingClientRect();
+    const parentComputed = parent instanceof HTMLElement ? window.getComputedStyle(parent) : null;
+    const parentBorderTop = parentComputed ? (parseFloat(parentComputed.borderTopWidth || "0") || 0) : 0;
+    const parentBorderLeft = parentComputed ? (parseFloat(parentComputed.borderLeftWidth || "0") || 0) : 0;
+
+    let top = div.offsetTop;
+    let left = div.offsetLeft;
+    if (parentRect) {
+      top = rect.top - parentRect.top - parentBorderTop + (parent?.scrollTop || 0);
+      left = rect.left - parentRect.left - parentBorderLeft + (parent?.scrollLeft || 0);
+    }
+
+    highlightDiv.style.top = `${Math.round(top)}px`;
+    highlightDiv.style.left = `${Math.round(left)}px`;
+    highlightDiv.style.width = `${Math.round(div.offsetWidth)}px`;
+    highlightDiv.style.height = `${Math.round(div.offsetHeight)}px`;
+    highlightDiv.style.padding = computedStyles.padding;
+    highlightDiv.style.fontFamily = computedStyles.fontFamily;
+    highlightDiv.style.fontSize = computedStyles.fontSize;
+    highlightDiv.style.fontWeight = computedStyles.fontWeight;
+    highlightDiv.style.lineHeight = computedStyles.lineHeight;
+    highlightDiv.style.letterSpacing = computedStyles.letterSpacing;
+    highlightDiv.style.whiteSpace = computedStyles.whiteSpace;
+    highlightDiv.style.wordBreak = computedStyles.wordBreak;
+    highlightDiv.style.textAlign = computedStyles.textAlign;
+    highlightDiv.style.textIndent = computedStyles.textIndent;
+    highlightDiv.style.textTransform = computedStyles.textTransform;
+    highlightDiv.style.tabSize = computedStyles.tabSize;
+    highlightDiv.style.direction = computedStyles.direction;
+    highlightDiv.style.border = computedStyles.border;
+    highlightDiv.style.borderRadius = computedStyles.borderRadius;
+    highlightDiv.scrollTop = div.scrollTop;
+    highlightDiv.scrollLeft = div.scrollLeft;
   };
 
   const highlightMatch = (stringA, stringB) => {
@@ -2163,13 +2549,13 @@ function hideGptSuggestionBox() {
       return;
     }
     div.dataset.clearBound = "1";
-    const supportsHighlightOverlay = !(div instanceof HTMLTextAreaElement);
+    const usesOverlayHighlight = div instanceof HTMLTextAreaElement || div instanceof HTMLInputElement;
 
     let suggestionBox;
     if (!document.getElementById('sgtBox')) {
       suggestionBox = document.createElement('div');
       suggestionBox.id = 'sgtBox';
-      suggestionBox.style.position = 'absolute';
+      suggestionBox.style.position = 'fixed';
       suggestionBox.style.background = '#f8fafc';
       suggestionBox.style.border = '1px solid rgba(148, 163, 184, 0.28)';
       suggestionBox.style.borderRadius = '14px';
@@ -2189,33 +2575,264 @@ function hideGptSuggestionBox() {
       const rect = div.getBoundingClientRect();
       const gap = 8;
       const viewportPadding = 16;
-      const availableAbove = Math.max(120, rect.top - viewportPadding - gap);
-      const availableBelow = Math.max(120, window.innerHeight - rect.bottom - viewportPadding - gap);
+      const visibleTop = Math.max(viewportPadding, Math.min(rect.top, window.innerHeight - viewportPadding));
+      const visibleBottom = Math.max(visibleTop, Math.min(rect.bottom, window.innerHeight - viewportPadding));
+      const visibleHeight = Math.max(0, visibleBottom - visibleTop);
+      const anchorTop = visibleHeight > 0 ? visibleTop : Math.max(viewportPadding, rect.top);
+      const anchorBottom = visibleHeight > 0 ? visibleBottom : Math.min(window.innerHeight - viewportPadding, rect.bottom);
+      const availableAbove = Math.max(160, anchorTop - viewportPadding - gap);
+      const availableBelow = Math.max(160, window.innerHeight - anchorBottom - viewportPadding - gap);
       const placeAbove = availableAbove > availableBelow;
-      const maxHeight = Math.max(160, placeAbove ? availableAbove : availableBelow);
+      const requestedHeight = suggestionBox.dataset.clearExpanded === '1'
+        ? Math.floor(window.innerHeight * 0.72)
+        : Math.floor(window.innerHeight * 0.45);
+      const maxHeight = Math.max(220, Math.min(requestedHeight, placeAbove ? availableAbove : availableBelow));
       const popupHeight = Math.min(suggestionBox.scrollHeight || suggestionBox.offsetHeight || 0, maxHeight);
+      const measuredWidth = Math.max(rect.width || 0, suggestionBox.offsetWidth || 0, 260);
+      const width = Math.min(Math.max(320, measuredWidth), window.innerWidth - viewportPadding * 2);
       const top = placeAbove
-        ? Math.max(viewportPadding, rect.top - popupHeight - gap)
-        : Math.min(window.innerHeight - viewportPadding - popupHeight, rect.bottom + gap);
-      suggestionBox.style.width = `${rect.width}px`;
+        ? Math.max(viewportPadding, anchorTop - popupHeight - gap)
+        : Math.min(window.innerHeight - viewportPadding - popupHeight, anchorBottom + gap);
+      suggestionBox.style.width = `${width}px`;
       suggestionBox.style.maxHeight = `${Math.floor(maxHeight)}px`;
-      suggestionBox.style.top = `${window.scrollY + top}px`;
-      suggestionBox.style.left = `${window.scrollX + rect.left}px`;
+      suggestionBox.style.top = `${top}px`;
+      suggestionBox.style.left = `${Math.max(viewportPadding, Math.min(rect.left, window.innerWidth - width - viewportPadding))}px`;
     };
 
     const startFollowingSuggestionBox = () => {
       if (window.__clearGPTSuggestionFollowFrame) {
         cancelAnimationFrame(window.__clearGPTSuggestionFollowFrame);
       }
-      const tick = () => {
+      window.__clearGPTSuggestionFollowFrame = requestAnimationFrame(() => {
+        window.__clearGPTSuggestionFollowFrame = null;
         if (!suggestionBox.isConnected || suggestionBox.style.display === 'none' || !div.isConnected) {
-          window.__clearGPTSuggestionFollowFrame = null;
           return;
         }
         positionAndSizeSuggestionBox();
-        window.__clearGPTSuggestionFollowFrame = requestAnimationFrame(tick);
-      };
-      window.__clearGPTSuggestionFollowFrame = requestAnimationFrame(tick);
+      });
+    };
+
+    const scheduleGptDetection = (delayMs) => {
+      if (div._clearDetectionTimer) {
+        clearTimeout(div._clearDetectionTimer);
+      }
+      div._clearDetectionTimer = setTimeout(() => {
+        div._clearDetectionTimer = null;
+        void processGptDetection();
+      }, delayMs);
+    };
+
+    const scheduleGptDetectionAfterPaint = () => {
+      requestAnimationFrame(() => {
+        scheduleGptDetection(0);
+      });
+    };
+
+    const renderPromptHighlights = (rawValue, sensitiveTexts = []) => {
+      if (usesOverlayHighlight) {
+        const highlightDiv = getGptHighlightOverlay(div);
+        if (highlightDiv) {
+          highlightDiv.innerHTML = renderHighlightedText(rawValue, sensitiveTexts);
+          syncHighlightOverlay(div, highlightDiv);
+        }
+        return;
+      }
+      renderGptRectHighlights(div, sensitiveTexts);
+    };
+
+    const clearGptWarningUi = ({ preserveAttemptState = false } = {}) => {
+      debugGptUi("clear-ui", {
+        preserveAttemptState,
+        text: getGptEditableText(div),
+      });
+      if (div._clearDetectionTimer) {
+        clearTimeout(div._clearDetectionTimer);
+        div._clearDetectionTimer = null;
+      }
+      div._clearDetectionQueued = false;
+      div._clearLastSensitiveTexts = [];
+      div._clearLastRequestedText = "";
+      div._clearPendingText = "";
+      div._clearDetectionGeneration = Number(div._clearDetectionGeneration || 0) + 1;
+      suggestionBox.style.display = 'none';
+      clearGptPromptHighlights(div);
+      if (typeof div.scrollTop === 'number') {
+        div.scrollTop = 0;
+      }
+      if (typeof div.scrollLeft === 'number') {
+        div.scrollLeft = 0;
+      }
+      syncGptPromptScrollbarState(div);
+      if (!preserveAttemptState) {
+        resetGptAttemptState();
+      }
+    };
+
+    const reconcileGptWarningUiImmediately = ({ preserveAttemptStateWhenClear = true } = {}) => {
+      const currentText = getGptEditableText(div);
+      debugGptUi("reconcile-ui", {
+        text: currentText,
+        preserveAttemptStateWhenClear,
+      });
+
+      if (!currentText.trim()) {
+        clearGptWarningUi({ preserveAttemptState: !preserveAttemptStateWhenClear });
+        return false;
+      }
+
+      const sensitiveInfo = runDetectionPipeline(currentText, runLocalGptFallbackDetection(currentText));
+      debugGptUi("reconcile-ui-result", {
+        text: currentText,
+        sensitiveCount: sensitiveInfo.length,
+        sensitiveTexts: sensitiveInfo.map((item) => item.text),
+      });
+      if (!sensitiveInfo.length) {
+        clearGptWarningUi({ preserveAttemptState: preserveAttemptStateWhenClear });
+        return false;
+      }
+
+      const entityTypeCounts = countEntityTypes(sensitiveInfo);
+      const sensitiveSummary = Object.keys(entityTypeCounts).map((entityType) => ({
+        entityType,
+        count: entityTypeCounts[entityType],
+      }));
+      const uniqueTexts = [...new Set(sensitiveInfo.map((item) => item.text).filter(Boolean))]
+        .sort((a, b) => b.length - a.length);
+
+      div._clearLastSensitiveTexts = uniqueTexts;
+      div._clearLastRequestedText = currentText;
+      if (!gptAttemptState.warningTriggered) {
+        gptAttemptState.warningTriggered = true;
+        gptAttemptState.warningShownAtUnixMs = Date.now();
+        gptAttemptState.beforeCounts = { ...entityTypeCounts };
+      }
+      gptAttemptState.peakCounts = mergeMaxEntityCounts(gptAttemptState.peakCounts, entityTypeCounts);
+
+      addButton(suggestionBox, sensitiveSummary, positionAndSizeSuggestionBox, addCloseButton);
+      suggestionBox.style.display = 'block';
+      startFollowingSuggestionBox();
+      renderPromptHighlights(currentText, uniqueTexts);
+      syncGptPromptScrollbarState(div);
+      addCloseButton('sgtBox');
+      positionAndSizeSuggestionBox();
+      return true;
+    };
+
+    const scheduleImmediateUiReconcile = () => {
+      if (div._clearUiReconcileFrame) {
+        cancelAnimationFrame(div._clearUiReconcileFrame);
+      }
+      div._clearUiReconcileFrame = requestAnimationFrame(() => {
+        div._clearUiReconcileFrame = null;
+        reconcileGptWarningUiImmediately({ preserveAttemptStateWhenClear: true });
+      });
+    };
+
+    const processGptDetection = async () => {
+      if (div._clearDetectionInFlight) {
+        div._clearDetectionQueued = true;
+        return;
+      }
+
+      div._clearDetectionInFlight = true;
+      try {
+        while (true) {
+          div._clearDetectionQueued = false;
+          const value = getGptEditableText(div);
+          const previousSensitiveTexts = Array.isArray(div._clearLastSensitiveTexts)
+            ? div._clearLastSensitiveTexts
+            : [];
+          const snapshotGeneration = Number(div._clearDetectionGeneration || 0);
+
+          // Keep the overlay in sync immediately so the user sees the latest text shape.
+          renderPromptHighlights(value, previousSensitiveTexts);
+
+          if (!value.trim()) {
+            clearGptWarningUi();
+            return;
+          }
+
+          if (div._clearLastRequestedText === value) {
+            return;
+          }
+
+          div._clearLastRequestedText = value;
+          div._clearPendingText = value;
+
+          const sensitiveInfo = runDetectionPipeline(value, runLocalGptFallbackDetection(value));
+          if (snapshotGeneration !== Number(div._clearDetectionGeneration || 0) || value !== getGptEditableText(div)) {
+            if (div._clearDetectionQueued) {
+              continue;
+            }
+            return;
+          }
+
+          const entityTypeCounts = countEntityTypes(sensitiveInfo);
+          const detectedSensitiveInfo = Object.keys(entityTypeCounts);
+          const sensitiveSummary = detectedSensitiveInfo.map((entityType) => ({
+            entityType,
+            count: entityTypeCounts[entityType],
+          }));
+          gptAttemptState.peakCounts = mergeMaxEntityCounts(
+            gptAttemptState.peakCounts,
+            entityTypeCounts,
+          );
+
+          if (sensitiveSummary.length > 0) {
+            if (!gptAttemptState.warningTriggered) {
+              gptAttemptState.warningTriggered = true;
+              gptAttemptState.warningShownAtUnixMs = Date.now();
+              gptAttemptState.beforeCounts = { ...entityTypeCounts };
+            }
+            addButton(suggestionBox, sensitiveSummary, positionAndSizeSuggestionBox, addCloseButton);
+            suggestionBox.style.display = 'block';
+            startFollowingSuggestionBox();
+          } else {
+            suggestionBox.style.display = 'none';
+          }
+
+          const uniqueTexts = [...new Set(sensitiveInfo.map((item) => item.text).filter(Boolean))]
+            .sort((a, b) => b.length - a.length);
+          div._clearLastSensitiveTexts = uniqueTexts;
+          renderPromptHighlights(value, uniqueTexts);
+          syncGptPromptScrollbarState(div);
+          addCloseButton('sgtBox');
+          positionAndSizeSuggestionBox();
+
+          if (!div._clearDetectionQueued) {
+            return;
+          }
+        }
+      } catch (error) {
+        const currentValue = getGptEditableText(div);
+        const previousSensitiveTexts = Array.isArray(div._clearLastSensitiveTexts)
+          ? div._clearLastSensitiveTexts
+          : [];
+        suggestionBox.innerHTML = `<div id="suggestionBox" class="clear-popup-shell">
+          <div class="clear-popup-header">
+            <div class="clear-popup-inline">
+              <span class="clear-popup-icon">⚠</span>
+              <div class="clear-popup-title">Local PII detection failed</div>
+            </div>
+          </div>
+          <div class="clear-popup-caption"><strong>${(error?.message || 'Unknown error').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</strong></div>
+        </div>`;
+        if (!currentValue.trim()) {
+          clearGptWarningUi();
+          return;
+        }
+        suggestionBox.style.display = 'block';
+        startFollowingSuggestionBox();
+        renderPromptHighlights(currentValue, previousSensitiveTexts);
+        syncGptPromptScrollbarState(div);
+        addCloseButton('sgtBox');
+        positionAndSizeSuggestionBox();
+      } finally {
+        div._clearDetectionInFlight = false;
+        if (div._clearDetectionQueued) {
+          scheduleGptDetection(0);
+        }
+      }
     };
 
     positionAndSizeSuggestionBox();
@@ -2229,12 +2846,19 @@ function hideGptSuggestionBox() {
       const currentText = getGptEditableText(div);
       gptAttemptState.lastPromptText = currentText;
       const inputType = String(inputEvent?.inputType || "");
+      debugGptUi("input", {
+        inputType,
+        text: currentText,
+        hadWarning: suggestionBox.style.display !== 'none',
+        previousSensitiveTexts: Array.isArray(div._clearLastSensitiveTexts) ? div._clearLastSensitiveTexts : [],
+      });
       if (inputType.startsWith("insert") && inputType !== "insertFromPaste") {
         gptAttemptState.typedCount += 1;
       }
+      div._clearDetectionGeneration = Number(div._clearDetectionGeneration || 0) + 1;
 
       let highlightDiv = getGptHighlightOverlay(div);
-      if (supportsHighlightOverlay && !highlightDiv) {
+      if (usesOverlayHighlight && !highlightDiv) {
         highlightDiv = document.createElement('div');
         highlightDiv.className = 'clear-gpt-highlight-content';
         highlightDiv.style.position = 'absolute';
@@ -2253,144 +2877,83 @@ function hideGptSuggestionBox() {
         div._clearHighlightOverlay = highlightDiv;
       }
 
-      if (highlightDiv) {
-        const computedStyles = window.getComputedStyle(div);
-        highlightDiv.style.top = `${div.offsetTop}px`;
-        highlightDiv.style.left = `${div.offsetLeft}px`;
-        highlightDiv.style.width = `${div.offsetWidth}px`;
-        highlightDiv.style.height = `${div.offsetHeight}px`;
-        highlightDiv.style.padding = computedStyles.padding;
-        highlightDiv.style.fontFamily = computedStyles.fontFamily;
-        highlightDiv.style.fontSize = computedStyles.fontSize;
-        highlightDiv.style.fontWeight = computedStyles.fontWeight;
-        highlightDiv.style.lineHeight = computedStyles.lineHeight;
-        highlightDiv.style.letterSpacing = computedStyles.letterSpacing;
-        highlightDiv.style.textIndent = computedStyles.textIndent;
-        highlightDiv.style.textTransform = computedStyles.textTransform;
-        highlightDiv.style.borderRadius = computedStyles.borderRadius;
-        highlightDiv.scrollTop = div.scrollTop;
+      if (usesOverlayHighlight && highlightDiv) {
+        syncHighlightOverlay(div, highlightDiv);
       }
+
+      const previousSensitiveTexts = Array.isArray(div._clearLastSensitiveTexts)
+        ? div._clearLastSensitiveTexts
+        : [];
 
       if (!currentText.trim()) {
-        div._clearLastSensitiveTexts = [];
-        div._clearLastRequestedText = "";
-        div._clearPendingText = "";
-        suggestionBox.style.display = 'none';
-        if (highlightDiv) {
-          highlightDiv.innerHTML = '';
-        }
-        resetGptAttemptState();
+        clearGptWarningUi();
+        return;
       }
 
-      if (div._clearDetectionTimer) {
-        clearTimeout(div._clearDetectionTimer);
+      syncGptPromptScrollbarState(div);
+
+      if (previousSensitiveTexts.length > 0 || suggestionBox.style.display !== 'none') {
+        reconcileGptWarningUiImmediately({ preserveAttemptStateWhenClear: true });
       }
-      div._clearDetectionTimer = setTimeout(async () => {
-        const value = getGptEditableText(div);
-        const previousSensitiveTexts = Array.isArray(div._clearLastSensitiveTexts)
-          ? div._clearLastSensitiveTexts
-          : [];
-        // Repaint immediately with previous detections so unchanged PII highlights stay stable while typing.
-        if (highlightDiv) {
-          highlightDiv.innerHTML = renderHighlightedText(value, previousSensitiveTexts);
-        }
 
-        if (!value.trim()) {
-          suggestionBox.style.display = 'none';
-          div._clearLastSensitiveTexts = [];
-          if (highlightDiv) {
-            highlightDiv.innerHTML = '';
-          }
-          resetGptAttemptState();
-          return;
-        }
-        div._clearPendingText = value;
-
-        if (div._clearDetectionInFlight) {
-          return;
-        }
-
-        while (div._clearPendingText) {
-          const currentValue = div._clearPendingText;
-          div._clearPendingText = '';
-          if (div._clearLastRequestedText === currentValue) {
-            continue;
-          }
-          div._clearLastRequestedText = currentValue;
-          div._clearDetectionInFlight = true;
-
-          try {
-            const detection = await invokeClearApi("getContext", { context: currentValue });
-            const sensitiveInfo = runDetectionPipeline(currentValue, detection?.sensitive_info);
-            const entityTypeCounts = countEntityTypes(sensitiveInfo);
-            const detectedSensitiveInfo = Object.keys(entityTypeCounts);
-            const sensitiveSummary = detectedSensitiveInfo.map((entityType) => ({
-              entityType,
-              count: entityTypeCounts[entityType],
-            }));
-            gptAttemptState.peakCounts = mergeMaxEntityCounts(
-              gptAttemptState.peakCounts,
-              entityTypeCounts,
-            );
-
-            if (sensitiveSummary.length > 0) {
-              if (!gptAttemptState.warningTriggered) {
-                gptAttemptState.warningTriggered = true;
-                gptAttemptState.warningShownAtUnixMs = Date.now();
-                gptAttemptState.beforeCounts = { ...entityTypeCounts };
-              }
-              addButton(suggestionBox, sensitiveSummary, positionAndSizeSuggestionBox, addCloseButton);
-              suggestionBox.style.display = 'block';
-              startFollowingSuggestionBox();
-            } else {
-              suggestionBox.style.display = 'none';
-            }
-
-            const uniqueTexts = [...new Set(sensitiveInfo.map((item) => item.text).filter(Boolean))]
-              .sort((a, b) => b.length - a.length);
-            div._clearLastSensitiveTexts = uniqueTexts;
-            if (highlightDiv) {
-              const highlightedText = renderHighlightedText(currentValue, uniqueTexts);
-              highlightDiv.innerHTML = highlightedText;
-            }
-            addCloseButton('sgtBox');
-            positionAndSizeSuggestionBox();
-          } catch (error) {
-            suggestionBox.innerHTML = `<div id="suggestionBox" class="clear-popup-shell">
-              <div class="clear-popup-header">
-                <div class="clear-popup-inline">
-                  <span class="clear-popup-icon">⚠</span>
-                  <div class="clear-popup-title">Local PII detection failed</div>
-                </div>
-              </div>
-              <div class="clear-popup-caption"><strong>${(error?.message || 'Unknown error').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</strong></div>
-            </div>`;
-            suggestionBox.style.display = 'block';
-            startFollowingSuggestionBox();
-            if (highlightDiv) {
-              highlightDiv.innerHTML = renderHighlightedText(currentValue, previousSensitiveTexts);
-            }
-            addCloseButton('sgtBox');
-            positionAndSizeSuggestionBox();
-          } finally {
-            div._clearDetectionInFlight = false;
-          }
-        }
-      }, GPT_DETECTION_DEBOUNCE_MS);
+      const immediateInput = inputType === "insertFromPaste" || inputType.startsWith("delete");
+      scheduleGptDetection(immediateInput ? 0 : GPT_DETECTION_DEBOUNCE_MS);
     });
+
+    div.addEventListener('beforeinput', (event) => {
+      const inputType = String(event?.inputType || "");
+      debugGptUi("beforeinput", {
+        inputType,
+        text: getGptEditableText(div),
+      });
+      if (inputType.startsWith("insertFromPaste")) {
+        div._clearDetectionGeneration = Number(div._clearDetectionGeneration || 0) + 1;
+        scheduleGptDetectionAfterPaint();
+        return;
+      }
+      if (inputType.startsWith("delete") || inputType.startsWith("historyUndo") || inputType.startsWith("historyRedo")) {
+        requestAnimationFrame(() => {
+          reconcileGptWarningUiImmediately({ preserveAttemptStateWhenClear: true });
+        });
+        }
+    }, true);
+
+    div.addEventListener('scroll', () => {
+      if (usesOverlayHighlight) {
+        syncHighlightOverlay(div);
+        return;
+      }
+      renderGptRectHighlights(div, Array.isArray(div._clearLastSensitiveTexts) ? div._clearLastSensitiveTexts : []);
+    }, { passive: true });
 
     div.addEventListener('paste', () => {
       markGptAttemptStarted();
       gptAttemptState.pasteCount += 1;
+      debugGptUi("paste", {
+        text: getGptEditableText(div),
+      });
+      if (div._clearDetectionGeneration) {
+        div._clearDetectionGeneration += 1;
+      }
+      scheduleGptDetectionAfterPaint();
     });
+
+    if (!div._clearContentObserver) {
+      div._clearContentObserver = new MutationObserver(() => {
+        debugGptUi("mutation", {
+          text: getGptEditableText(div),
+        });
+        scheduleImmediateUiReconcile();
+      });
+      div._clearContentObserver.observe(div, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+    }
 
     if (!window.__clearGPTPositionListenersBound) {
       window.addEventListener('resize', () => {
-        if (typeof window.__clearGPTSuggestionFollowFrame !== 'undefined' && window.__clearGPTSuggestionFollowFrame !== null) {
-          positionAndSizeSuggestionBox();
-        }
-      });
-      window.addEventListener('scroll', () => {
         if (typeof window.__clearGPTSuggestionFollowFrame !== 'undefined' && window.__clearGPTSuggestionFollowFrame !== null) {
           positionAndSizeSuggestionBox();
         }
