@@ -1,19 +1,23 @@
 let globalSensitiveData;
 const GEMINI_INPUT_SELECTORS = [
   'div[jsname="ZeIRi"][contenteditable="true"]',
-  'div[contenteditable="true"][role="textbox"]',
-  'div[contenteditable="true"][aria-label]',
+  'div[contenteditable="true"][aria-label*="Ask Gemini"]',
+  'textarea[aria-label*="Ask Gemini"]',
+  'textarea[placeholder*="Ask Gemini"]',
 ];
 const GEMINI_INPUT_SELECTOR = GEMINI_INPUT_SELECTORS.join(', ');
 const GEMINI_SUBMIT_SELECTORS = [
   'button[jsname="LgbsSe"][aria-label="Submit"]',
   'button[aria-label="Submit"]',
   'button[data-testid*="submit"]',
+  '[role="button"][aria-label="Submit"]',
+  '[role="button"][data-tooltip="Submit"]',
 ];
 const GEMINI_SUBMIT_SELECTOR = GEMINI_SUBMIT_SELECTORS.join(', ');
 const GEMINI_INTERCEPT_POPUP_ID = 'clearGeminiInterceptPopup';
 const GEMINI_INTERCEPT_POPUP_COMPACT_WIDTH = 248;
 const GEMINI_INTERCEPT_POPUP_WIDTH_RATIO = 0.82;
+const GEMINI_WARNING_ACK_TTL_MS = 2 * 60 * 1000;
 let allowNextGeminiSend = false;
 let isGeminiInterceptionRunning = false;
 const CLEAR_WARNING_COUNTER_KEY = "clearStudyWarningExposureCount";
@@ -38,6 +42,7 @@ let geminiInputInteractionState = {
   typedCount: 0,
   pasteCount: 0,
 };
+let geminiWarningAcknowledgements = new WeakMap();
 
 function isExtensionContextAvailable() {
   return Boolean(globalThis.chrome?.runtime?.id);
@@ -96,6 +101,59 @@ const summarizeGeminiSensitiveInfo = (list) => (
 function createAttemptId() {
   const randomPart = Math.random().toString(36).slice(2, 10);
   return `gemini_${Date.now()}_${randomPart}`;
+}
+
+function normalizeGeminiDraftText(value) {
+  return String(value || "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function createGeminiDraftFingerprint(value) {
+  const normalized = normalizeGeminiDraftText(value);
+  if (!normalized) {
+    return "";
+  }
+
+  let hash = 2166136261;
+  for (let index = 0; index < normalized.length; index += 1) {
+    hash ^= normalized.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `${normalized.length}:${(hash >>> 0).toString(16)}`;
+}
+
+function shouldSuppressGeminiWarningForDraft(targetElement, draftText) {
+  if (!(targetElement instanceof Element)) {
+    return false;
+  }
+  const fingerprint = createGeminiDraftFingerprint(draftText);
+  if (!fingerprint) {
+    return false;
+  }
+  const acknowledgement = geminiWarningAcknowledgements.get(targetElement);
+  if (!acknowledgement) {
+    return false;
+  }
+  if (Date.now() >= Number(acknowledgement.expiresAt || 0)) {
+    geminiWarningAcknowledgements.delete(targetElement);
+    return false;
+  }
+  return acknowledgement.fingerprint === fingerprint;
+}
+
+function rememberGeminiWarningAcknowledgement(targetElement, draftText) {
+  if (!(targetElement instanceof Element)) {
+    return;
+  }
+  const fingerprint = createGeminiDraftFingerprint(draftText);
+  if (!fingerprint) {
+    return;
+  }
+  geminiWarningAcknowledgements.set(targetElement, {
+    fingerprint,
+    expiresAt: Date.now() + GEMINI_WARNING_ACK_TTL_MS,
+  });
 }
 
 function listRiskTypes(sensitiveInfo) {
@@ -1441,6 +1499,18 @@ function getGeminiInputElement() {
   return document.querySelector(GEMINI_INPUT_SELECTOR);
 }
 
+function isElementVisible(element) {
+  if (!(element instanceof Element)) {
+    return false;
+  }
+  const rect = element.getBoundingClientRect?.();
+  if (!rect || rect.width <= 0 || rect.height <= 0) {
+    return false;
+  }
+  const style = window.getComputedStyle(element);
+  return style.display !== "none" && style.visibility !== "hidden";
+}
+
 function getGeminiSubmitButton() {
   return document.querySelector(GEMINI_SUBMIT_SELECTOR);
 }
@@ -1450,20 +1520,26 @@ function isWithinClearDiary(target) {
 }
 
 function isGeminiSubmitButton(button) {
-  if (!(button instanceof HTMLButtonElement)) {
+  if (!(button instanceof Element)) {
     return false;
   }
-  if (button.dataset.clearDiaryButton === "true") {
+  if (button instanceof HTMLElement && button.dataset.clearDiaryButton === "true") {
     return false;
   }
   if (button.matches(GEMINI_SUBMIT_SELECTOR)) {
     return true;
   }
-  return String(button.textContent || "").trim() === "Submit";
+
+  const text = String(button.textContent || "").trim();
+  const ariaLabel = String(button.getAttribute?.("aria-label") || "").trim();
+  const tooltip = String(button.getAttribute?.("data-tooltip") || "").trim();
+  return text === "Submit" || ariaLabel === "Submit" || tooltip === "Submit";
 }
 
 function getCurrentEmailElement() {
-  return document.querySelector('.a3s.aiL');
+  const candidates = [...document.querySelectorAll('.a3s.aiL')]
+    .filter((element) => isElementVisible(element));
+  return candidates[candidates.length - 1] || null;
 }
 
 function isGeminiVisibleTextNode(node) {
@@ -1753,11 +1829,27 @@ function shouldFilterGeminiHitInFooterOrSignature(text, item, blockText) {
     "temporary contact number",
     "temporary phone number",
   ];
+  const transactionalSignals = [
+    "account number",
+    "request",
+    "confirmation",
+    "completed",
+    "service request",
+    "services request",
+    "stop utility services",
+    "utility services",
+    "billing",
+    "payment",
+    "effective",
+    "as of",
+    "please accept this email",
+  ];
   const hasSignatureSignal = blockHasAnySignal(localBlock, signatureSignals);
   const hasBusinessSignal = blockHasAnySignal(localBlock, businessSignals);
   const hasBusinessContactSignal = blockHasAnySignal(localBlock, businessContactSignals);
   const hasSupportSignal = blockHasAnySignal(localBlock, supportSignals);
   const hasPersonalContextSignal = blockHasAnySignal(localBlock, personalContextSignals);
+  const hasTransactionalSignal = blockHasAnySignal(localBlock, transactionalSignals);
   const hasContactLabel = (
     localBlock.includes("phone") ||
     localBlock.includes("tel") ||
@@ -1796,10 +1888,16 @@ function shouldFilterGeminiHitInFooterOrSignature(text, item, blockText) {
   }
 
   if (entityType === "PHONE_NUMBER") {
+    if (hasTransactionalSignal) {
+      return false;
+    }
     return isLikelyBusinessContactBlock;
   }
 
   if (entityType === "ADDRESS") {
+    if (hasTransactionalSignal) {
+      return false;
+    }
     return hasBusinessContactSignal || hasSupportSignal;
   }
 
@@ -1973,7 +2071,7 @@ function buildGeminiKnowMoreContent(details, idPrefix, onCollapse) {
   return wrapper;
 }
 
-function showGeminiInterceptPopup(anchorElement, sensitiveInfo, attemptBase, onContinue) {
+function showGeminiInterceptPopup(anchorElement, sensitiveInfo, attemptBase, onContinue, draftText = "", draftElement = null) {
   removeGeminiInterceptPopup();
   const composerAnchor =
     getGeminiInputElement()?.closest?.('[jsname="rfHpi"]') ||
@@ -2081,6 +2179,10 @@ function showGeminiInterceptPopup(anchorElement, sensitiveInfo, attemptBase, onC
       return;
     }
     finalized = true;
+
+    if (["close_popup", "cancel_warning"].includes(userAction)) {
+      rememberGeminiWarningAcknowledgement(draftElement, draftText);
+    }
 
     const beforeCounts = countEntitiesByType(sensitiveInfo);
     const decisionAtMs = Date.now();
@@ -2288,9 +2390,13 @@ function showGeminiInterceptPopup(anchorElement, sensitiveInfo, attemptBase, onC
   });
 }
 
-function continueGeminiSend() {
-  const submitButton = getGeminiSubmitButton();
-  if (!submitButton) {
+function continueGeminiSend(triggerElement = null) {
+  const submitButton = (
+    triggerElement instanceof Element && isGeminiSubmitButton(triggerElement)
+      ? triggerElement
+      : getGeminiSubmitButton()
+  );
+  if (!(submitButton instanceof Element)) {
     return;
   }
   allowNextGeminiSend = true;
@@ -2318,7 +2424,17 @@ function runGeminiSendInterception(triggerElement, triggerSource = "submit_butto
       decision_at_unix_ms: Date.now(),
     });
     resetGeminiInputModeTracking();
-    continueGeminiSend();
+    continueGeminiSend(triggerElement);
+    return;
+  }
+
+  const draftText = getGeminiEmailText(targetElement).trim();
+  if (!draftText) {
+    return;
+  }
+  if (shouldSuppressGeminiWarningForDraft(targetElement, draftText)) {
+    resetGeminiInputModeTracking();
+    continueGeminiSend(triggerElement);
     return;
   }
 
@@ -2336,7 +2452,9 @@ function runGeminiSendInterception(triggerElement, triggerSource = "submit_butto
             ...attemptBase,
             warning_exposure_index: warningExposureIndex,
           },
-          continueGeminiSend,
+          () => continueGeminiSend(triggerElement),
+          draftText,
+          targetElement,
         );
       })
       .finally(() => {
@@ -2359,7 +2477,9 @@ function runGeminiSendInterception(triggerElement, triggerSource = "submit_butto
             ...attemptBase,
             warning_exposure_index: warningExposureIndex,
           },
-          continueGeminiSend,
+          () => continueGeminiSend(triggerElement),
+          draftText,
+          targetElement,
         );
       } else {
         await logGeminiStudyAttempt({
@@ -2375,7 +2495,7 @@ function runGeminiSendInterception(triggerElement, triggerSource = "submit_butto
           decision_at_unix_ms: Date.now(),
         });
         resetGeminiInputModeTracking();
-        continueGeminiSend();
+        continueGeminiSend(triggerElement);
       }
     })
     .catch(() => {
@@ -2392,7 +2512,7 @@ function runGeminiSendInterception(triggerElement, triggerSource = "submit_butto
         decision_at_unix_ms: Date.now(),
       });
       resetGeminiInputModeTracking();
-      continueGeminiSend();
+      continueGeminiSend(triggerElement);
     })
     .finally(() => {
       isGeminiInterceptionRunning = false;
@@ -2403,7 +2523,7 @@ function handleGeminiSubmitClick(event) {
   if (isWithinClearDiary(event.target)) {
     return;
   }
-  const submitButton = event.target?.closest?.('button');
+  const submitButton = event.target?.closest?.('button, [role="button"]');
   if (!submitButton) {
     return;
   }
@@ -2431,7 +2551,7 @@ function handleGeminiSubmitPointerDown(event) {
   if (isWithinClearDiary(event.target)) {
     return;
   }
-  const submitButton = event.target?.closest?.('button');
+  const submitButton = event.target?.closest?.('button, [role="button"]');
   if (!submitButton) {
     return;
   }
@@ -2465,7 +2585,6 @@ function handleGeminiInputEnterKey(event) {
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing) {
     return;
   }
-
   const targetElement = getCurrentEmailElement();
   const emailBody = getGeminiEmailText(targetElement).trim();
   if (!emailBody) {
